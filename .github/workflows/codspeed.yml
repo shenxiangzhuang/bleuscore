@@ -3,16 +3,14 @@ name: CodSpeed Benchmarks
 on:
   push:
     branches:
-      - "master" # or "master"
+      - "master"
   pull_request:
-  # `workflow_dispatch` allows CodSpeed to trigger backtest
-  # performance analysis in order to generate initial data.
   workflow_dispatch:
 
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - name: Setup rust toolchain, cache and cargo-codspeed binary
@@ -24,8 +22,8 @@ jobs:
       - name: Build the benchmark target(s)
         run: cargo codspeed build
       - name: Run the benchmarks
-        uses: CodSpeedHQ/action@v4
+        uses: CodSpeedHQ/action@v5
         with:
-          mode: instrumentation
+          mode: simulation
           run: cargo codspeed run
-          token: ${{ secrets.CODSPEED_TOKEN }} # optional for public repos
+          token: ${{ secrets.CODSPEED_TOKEN }}
