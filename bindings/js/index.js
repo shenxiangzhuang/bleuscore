@@ -1,4 +1,4 @@
-import init, { compute_score } from './pkg';
+import init, { compute_score } from './pkg/bleuscore_js.js';
 
 async function main() {
     await init();

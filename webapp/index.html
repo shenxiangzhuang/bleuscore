@@ -3,992 +3,417 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BleuScore Online - Fast BLEU Score Calculator</title>
-    <meta name="description" content="Calculate BLEU scores online with our fast, easy-to-use web calculator. Compare machine translation predictions with reference texts instantly.">
-    
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- Modern Font -->
+    <title>bleuscore — 140× Faster BLEU in Pure Rust</title>
+    <meta name="description" content="Zero-allocation bitset BLEU engine and single-pass SWAR 13a tokenizer in Rust, Python, and WebAssembly.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    
-    <style>
-        :root {
-            --background: 0 0% 100%;
-            --foreground: 222.2 84% 4.9%;
-            --card: 0 0% 100%;
-            --card-foreground: 222.2 84% 4.9%;
-            --popover: 0 0% 100%;
-            --popover-foreground: 222.2 84% 4.9%;
-            --primary: 16 85% 45%;
-            --primary-foreground: 210 40% 98%;
-            --secondary: 20 20% 92%;
-            --secondary-foreground: 222.2 84% 4.9%;
-            --muted: 20 20% 94%;
-            --muted-foreground: 215.4 16.3% 46.9%;
-            --accent: 20 20% 92%;
-            --accent-foreground: 222.2 84% 4.9%;
-            --destructive: 0 84.2% 60.2%;
-            --destructive-foreground: 210 40% 98%;
-            --border: 20 20% 88%;
-            --input: 20 20% 88%;
-            --ring: 16 85% 45%;
-            --radius: 0.5rem;
-        }
-
-        body[data-ref-len-method="shortest"] {
-            --primary: 16 85% 45%;
-            --ring: 16 85% 45%;
-        }
-
-        body[data-ref-len-method="closest"] {
-            --primary: 202 83% 42%;
-            --ring: 202 83% 42%;
-        }
-        
-        * {
-            border-color: hsl(var(--border));
-        }
-        
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: hsl(var(--background));
-            color: hsl(var(--foreground));
-            line-height: 1.5;
-            -webkit-font-smoothing: antialiased;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
-        
-        .main-content {
-            flex: 1;
-        }
-        
-        .card {
-            background-color: hsl(var(--card));
-            color: hsl(var(--card-foreground));
-            border: 1px solid hsl(var(--border));
-            border-radius: var(--radius);
-            box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .card-header {
-            padding: 0.75rem 0.75rem 0;
-        }
-        
-        .card-content {
-            padding: 0.75rem;
-        }
-        
-        .card-title {
-            font-size: 1rem;
-            font-weight: 600;
-            letter-spacing: -0.025em;
-        }
-        
-        .card-description {
-            font-size: 0.8rem;
-            color: hsl(var(--muted-foreground));
-        }
-        
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: calc(var(--radius) - 2px);
-            font-size: 0.875rem;
-            font-weight: 500;
-            transition: all 0.2s ease-in-out;
-            cursor: pointer;
-            border: none;
-            outline: none;
-            text-decoration: none;
-        }
-        
-        .btn:focus-visible {
-            outline: 2px solid hsl(var(--ring));
-            outline-offset: 2px;
-        }
-        
-        .btn-primary {
-            background-color: hsl(var(--primary));
-            color: hsl(var(--primary-foreground));
-            padding: 0.5rem 1rem;
-            height: 2.5rem;
-        }
-        
-        .btn-primary:hover {
-            background-color: hsl(var(--primary) / 0.9);
-        }
-        
-        .btn-secondary {
-            background-color: hsl(var(--secondary));
-            color: hsl(var(--secondary-foreground));
-            padding: 0.5rem 1rem;
-            height: 2.5rem;
-        }
-        
-        .btn-secondary:hover {
-            background-color: hsl(var(--secondary) / 0.8);
-        }
-        
-        .btn-ghost {
-            color: hsl(var(--foreground));
-            background: transparent;
-            padding: 0.5rem 1rem;
-            height: 2.5rem;
-        }
-        
-        .btn-ghost:hover {
-            background-color: hsl(var(--accent));
-            color: hsl(var(--accent-foreground));
-        }
-        
-        .btn-destructive {
-            background-color: hsl(var(--destructive));
-            color: hsl(var(--destructive-foreground));
-            padding: 0.25rem 0.5rem;
-            height: 2rem;
-            font-size: 0.75rem;
-        }
-        
-        .btn-destructive:hover {
-            background-color: hsl(var(--destructive) / 0.9);
-        }
-        
-        .btn-sm {
-            height: 1.5rem;
-            padding: 0.125rem 0.375rem;
-            font-size: 0.65rem;
-        }
-        
-        .input {
-            display: flex;
-            height: 2rem;
-            width: 100%;
-            border-radius: calc(var(--radius) - 2px);
-            border: 2px solid hsl(var(--input));
-            background-color: hsl(var(--background));
-            padding: 0.25rem 0.5rem;
-            font-size: 0.8rem;
-            transition: all 0.2s ease-in-out;
-            box-shadow: 0 1px 2px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .input:focus {
-            outline: none;
-            border-color: hsl(var(--primary));
-            box-shadow: 0 0 0 2px hsl(var(--primary) / 0.1);
-        }
-        
-        .input::placeholder {
-            color: hsl(var(--muted-foreground));
-        }
-        
-        .textarea {
-            display: flex;
-            min-height: 2rem;
-            width: 100%;
-            border-radius: calc(var(--radius) - 2px);
-            border: 2px solid hsl(var(--input));
-            background-color: hsl(var(--background));
-            padding: 0.375rem 0.5rem;
-            font-size: 0.8rem;
-            transition: all 0.2s ease-in-out;
-            resize: none;
-            box-shadow: 0 1px 2px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .textarea:focus {
-            outline: none;
-            border-color: hsl(var(--primary));
-            box-shadow: 0 0 0 2px hsl(var(--primary) / 0.1);
-        }
-        
-        .label {
-            font-size: 0.75rem;
-            font-weight: 500;
-            color: hsl(var(--foreground));
-            margin-bottom: 0.25rem;
-            display: block;
-        }
-        
-        .checkbox {
-            height: 1rem;
-            width: 1rem;
-            border-radius: 0.25rem;
-            border: 1px solid hsl(var(--primary));
-            background-color: hsl(var(--background));
-        }
-
-        .mode-control {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            min-width: 0;
-        }
-
-        .mode-switch {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.2rem;
-            padding: 0.2rem;
-            border: 1px solid hsl(var(--border));
-            border-radius: calc(var(--radius) - 2px);
-            background-color: hsl(var(--background));
-            width: min(20rem, 100%);
-            box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.04);
-        }
-
-        .mode-option {
-            height: 2.15rem;
-            border: 0;
-            border-radius: calc(var(--radius) - 4px);
-            background: transparent;
-            color: hsl(var(--muted-foreground));
-            cursor: pointer;
-            font: inherit;
-            transition: all 0.2s ease-in-out;
-            white-space: nowrap;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.3rem;
-            padding: 0 0.4rem;
-        }
-
-        .mode-name {
-            font-size: 0.76rem;
-            font-weight: 700;
-        }
-
-        .mode-source {
-            border-radius: 9999px;
-            background-color: hsl(var(--muted));
-            color: hsl(var(--muted-foreground));
-            padding: 0.08rem 0.3rem;
-            font-size: 0.6rem;
-            font-weight: 700;
-        }
-
-        .mode-option:hover {
-            color: hsl(var(--foreground));
-            background-color: hsl(var(--muted) / 0.7);
-        }
-
-        .mode-option.is-active {
-            background-color: hsl(var(--primary));
-            color: hsl(var(--primary-foreground));
-            box-shadow: 0 1px 2px -1px rgb(0 0 0 / 0.2);
-        }
-
-        .mode-option.is-active .mode-source {
-            background-color: hsl(var(--primary-foreground) / 0.18);
-            color: hsl(var(--primary-foreground));
-        }
-
-        .help-wrap {
-            position: relative;
-            flex: 0 0 auto;
-        }
-
-        .help-button {
-            width: 2.15rem;
-            height: 2.15rem;
-            border-radius: 9999px;
-            border: 1px solid hsl(var(--border));
-            background-color: hsl(var(--background));
-            color: hsl(var(--muted-foreground));
-            cursor: help;
-            font-size: 0.8rem;
-            font-weight: 700;
-            line-height: 1;
-            transition: all 0.2s ease-in-out;
-        }
-
-        .help-button:hover,
-        .help-button:focus-visible {
-            border-color: hsl(var(--primary));
-            color: hsl(var(--primary));
-            outline: none;
-        }
-
-        .help-tooltip {
-            position: absolute;
-            right: 0;
-            top: calc(100% + 0.5rem);
-            z-index: 20;
-            width: min(22rem, calc(100vw - 2rem));
-            border: 1px solid hsl(var(--border));
-            border-radius: var(--radius);
-            background-color: hsl(var(--popover));
-            color: hsl(var(--popover-foreground));
-            box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.35);
-            padding: 0.75rem;
-            opacity: 0;
-            transform: translateY(-0.25rem);
-            pointer-events: none;
-            transition: opacity 0.16s ease-in-out, transform 0.16s ease-in-out;
-        }
-
-        .help-wrap:hover .help-tooltip,
-        .help-wrap:focus-within .help-tooltip {
-            opacity: 1;
-            transform: translateY(0);
-            pointer-events: auto;
-        }
-
-        .help-title {
-            font-size: 0.75rem;
-            font-weight: 700;
-            margin-bottom: 0.35rem;
-        }
-
-        .help-copy {
-            font-size: 0.72rem;
-            color: hsl(var(--muted-foreground));
-            line-height: 1.4;
-        }
-
-        .help-copy strong {
-            color: hsl(var(--foreground));
-            font-weight: 700;
-        }
-
-        .config-bar {
-            border-bottom: 1px solid hsl(var(--border));
-            background-color: hsl(var(--muted) / 0.45);
-        }
-
-        .config-panel {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.6rem 0;
-            overflow-x: auto;
-            white-space: nowrap;
-        }
-
-        .config-group {
-            display: flex;
-            align-items: center;
-            gap: 0.45rem;
-            min-height: 2.75rem;
-            border: 1px solid hsl(var(--border));
-            border-radius: var(--radius);
-            background-color: hsl(var(--background));
-            padding: 0.35rem 0.45rem;
-            box-shadow: 0 1px 2px -1px rgb(0 0 0 / 0.08);
-        }
-
-        .config-label {
-            margin: 0;
-            white-space: nowrap;
-            color: hsl(var(--muted-foreground));
-            font-size: 0.68rem;
-            font-weight: 700;
-            max-width: 5.5rem;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .config-ngram {
-            width: 4.75rem;
-            flex: 0 0 auto;
-        }
-
-        .config-smoothing {
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
-            font-size: 0.8rem;
-            white-space: nowrap;
-        }
-
-        .config-mode {
-            flex: 1 0 30rem;
-            min-width: 30rem;
-        }
-
-        .config-action {
-            margin-left: auto;
-            min-width: 12rem;
-            flex: 0 0 auto;
-            height: 2.75rem;
-            box-shadow: 0 6px 14px -10px hsl(var(--primary));
-        }
-        
-        .badge {
-            display: inline-flex;
-            align-items: center;
-            border-radius: 9999px;
-            border: 1px solid transparent;
-            padding: 0.0625rem 0.375rem;
-            font-size: 0.65rem;
-            font-weight: 600;
-            transition: all 0.2s ease-in-out;
-        }
-        
-        .badge-secondary {
-            background-color: hsl(var(--secondary));
-            color: hsl(var(--secondary-foreground));
-        }
-        
-        .progress {
-            height: 0.375rem;
-            width: 100%;
-            overflow: hidden;
-            border-radius: 9999px;
-            background-color: hsl(var(--secondary));
-        }
-        
-        .progress-bar {
-            height: 100%;
-            width: 0%;
-            background-color: hsl(var(--primary));
-            transition: width 0.3s ease-in-out;
-        }
-        
-        .prediction-card {
-            border: 2px solid hsl(var(--border));
-            border-radius: var(--radius);
-            background-color: hsl(var(--background));
-            padding: 0.625rem;
-            margin-bottom: 0.5rem;
-            transition: all 0.2s ease-in-out;
-            box-shadow: 0 1px 2px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .prediction-card:hover {
-            border-color: hsl(var(--primary) / 0.3);
-            box-shadow: 0 2px 6px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .reference-item {
-            border: 2px solid hsl(var(--border));
-            border-radius: calc(var(--radius) - 2px);
-            background-color: hsl(var(--card));
-            padding: 0.5rem;
-            margin-bottom: 0.375rem;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            transition: all 0.2s ease-in-out;
-            box-shadow: 0 1px 2px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .reference-item:hover {
-            border-color: hsl(var(--primary) / 0.4);
-            box-shadow: 0 1px 3px -1px rgb(0 0 0 / 0.1);
-        }
-        
-        .add-button {
-            border: 2px dashed hsl(var(--primary) / 0.4);
-            border-radius: var(--radius);
-            background-color: hsl(var(--primary) / 0.03);
-            color: hsl(var(--primary));
-            padding: 0.625rem;
-            width: 100%;
-            transition: all 0.2s ease-in-out;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.5rem;
-            font-weight: 500;
-        }
-        
-        .add-button:hover {
-            border-color: hsl(var(--primary) / 0.6);
-            background-color: hsl(var(--primary) / 0.08);
-            transform: translateY(-1px);
-            box-shadow: 0 4px 8px -2px rgb(0 0 0 / 0.1);
-        }
-        
-        .metric-grid {
-            display: grid;
-            gap: 0.75rem;
-        }
-        
-        .metric-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 0.5rem 0;
-            border-bottom: 1px solid hsl(var(--border));
-        }
-        
-        .metric-item:last-child {
-            border-bottom: none;
-        }
-        
-        .metric-label {
-            color: hsl(var(--muted-foreground));
-            font-size: 0.8rem;
-            font-weight: 500;
-        }
-        
-        .metric-value {
-            font-family: 'JetBrains Mono', 'Courier New', monospace;
-            font-weight: 600;
-            color: hsl(var(--foreground));
-            font-size: 0.8rem;
-        }
-        
-        .score-display {
-            text-align: center;
-            padding: 1rem;
-        }
-        
-        .score-number {
-            font-size: 2.5rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary) / 0.8));
-            background-clip: text;
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            line-height: 1;
-        }
-        
-        .score-excellent { color: #16a34a; }
-        .score-good { color: hsl(var(--primary)); }
-        .score-fair { color: #ea580c; }
-        .score-poor { color: hsl(var(--destructive)); }
-        
-        .precision-item {
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            padding: 0.5rem 0;
-        }
-        
-        .precision-label {
-            width: 3rem;
-            font-weight: 500;
-            color: hsl(var(--muted-foreground));
-            font-size: 0.8rem;
-            white-space: nowrap;
-        }
-        
-        .precision-value {
-            width: 3rem;
-            text-align: right;
-            font-family: 'JetBrains Mono', 'Courier New', monospace;
-            font-weight: 600;
-            color: hsl(var(--foreground));
-            font-size: 0.8rem;
-        }
-        
-        .sticky-sidebar {
-            position: sticky;
-            top: 0.75rem;
-            max-height: calc(100vh - 1.5rem);
-            overflow-y: auto;
-        }
-        
-        .section-divider {
-            height: 1px;
-            background-color: hsl(var(--border));
-            margin: 0.75rem 0;
-        }
-        
-        .loading-spinner {
-            border: 2px solid hsl(var(--muted));
-            border-top: 2px solid hsl(var(--primary));
-            border-radius: 50%;
-            width: 2rem;
-            height: 2rem;
-            animation: spin 1s linear infinite;
-        }
-        
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-        
-        .error-alert {
-            background-color: hsl(var(--destructive) / 0.1);
-            border: 1px solid hsl(var(--destructive) / 0.2);
-            color: hsl(var(--destructive));
-            border-radius: var(--radius);
-            padding: 1rem;
-        }
-        
-        .hero-section {
-            background-color: hsl(var(--card));
-            color: hsl(var(--foreground));
-            padding: 0.75rem 0;
-            text-align: center;
-            position: relative;
-            border-bottom: 2px solid hsl(var(--border));
-            box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1);
-        }
-        
-        .hero-title {
-            font-size: 1.125rem;
-            font-weight: 600;
-            margin-bottom: 0;
-            letter-spacing: -0.025em;
-            color: hsl(var(--primary));
-            line-height: 1.2;
-        }
-
-        .hero-subtitle {
-            font-size: 0.75rem;
-            color: hsl(var(--muted-foreground));
-            font-weight: 400;
-            margin-top: 0.125rem;
-            line-height: 1.2;
-        }
-
-        .hero-links {
-            display: flex;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: center;
-            margin-top: 0.75rem;
-        }
-
-        .hero-link {
-            background-color: hsl(var(--secondary));
-            border: 1px solid hsl(var(--border));
-            border-radius: 0.3rem;
-            padding: 0.3rem 0.45rem;
-            color: hsl(var(--foreground));
-            text-decoration: none;
-            transition: all 0.2s ease-in-out;
-            display: flex;
-            align-items: center;
-            gap: 0.3rem;
-            font-size: 0.7rem;
-            font-weight: 500;
-            box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-            white-space: nowrap;
-        }
-
-        .hero-link:hover {
-            background-color: hsl(var(--primary));
-            color: hsl(var(--primary-foreground));
-            border-color: hsl(var(--primary));
-            transform: translateY(-1px);
-            box-shadow: 0 2px 4px 0 rgb(0 0 0 / 0.1);
-        }
-
-        /* Responsive adjustments */
-        @media (max-width: 768px) {
-            .hero-links {
-                gap: 0.375rem;
-                margin-top: 0.5rem;
-            }
-            
-            .hero-link {
-                font-size: 0.65rem;
-                padding: 0.25rem 0.35rem;
-                gap: 0.25rem;
-            }
-
-            .config-panel {
-                align-items: center;
-                gap: 0.5rem;
-            }
-
-            .config-action {
-                margin-left: 0;
-            }
-        }
-
-        .footer {
-            background-color: hsl(var(--muted));
-            color: hsl(var(--muted-foreground));
-            text-align: center;
-            padding: 1rem;
-            border-top: 1px solid hsl(var(--border));
-            margin-top: auto;
-        }
-
-        .footer-link {
-            color: hsl(var(--primary));
-            text-decoration: none;
-            font-weight: 500;
-            transition: all 0.2s ease-in-out;
-            display: inline;
-            font-size: 0.875rem;
-        }
-
-        .footer-link:hover {
-            color: hsl(var(--primary) / 0.8);
-        }
-
-        .footer-link svg {
-            display: inline;
-            vertical-align: middle;
-            margin-right: 0.25rem;
-        }
-
-        .prediction-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 0.5rem;
-            padding-bottom: 0.375rem;
-            border-bottom: 1px solid hsl(var(--border));
-        }
-
-        .prediction-label {
-            font-weight: 600;
-            color: hsl(var(--foreground));
-            display: flex;
-            align-items: center;
-            gap: 0.25rem;
-            font-size: 0.8rem;
-        }
-
-        .prediction-number {
-            background-color: hsl(var(--primary));
-            color: hsl(var(--primary-foreground));
-            width: 1.125rem;
-            height: 1.125rem;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.65rem;
-            font-weight: 600;
-        }
-
-        .reference-header {
-            font-weight: 500;
-            color: hsl(var(--muted-foreground));
-            margin-bottom: 0.375rem;
-            font-size: 0.75rem;
-        }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./styles.css">
 </head>
-<body data-ref-len-method="shortest">
-    <!-- Hero Section -->
-    <div class="hero-section">
-        <div class="max-w-6xl mx-auto px-4">
-            <h1 class="hero-title">BleuScore Online</h1>
-            <div class="hero-links">
-                <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener noreferrer" class="hero-link">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-                        <polyline points="7.5,3 12,5.5 16.5,3"/>
-                        <polyline points="7.5,21 12,18.5 16.5,21"/>
-                        <polyline points="3.27,6.96 12,12.01 20.73,6.96"/>
-                        <line x1="12" y1="12.01" x2="12" y2="22.08"/>
-                    </svg>
-                    Crate
-                </a>
-                <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener noreferrer" class="hero-link">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M9.585 11.692h4.328s2.432.039 2.432-2.35V5.391S16.714 3 11.936 3C7.362 3 7.647 4.983 7.647 4.983l.006 2.055h4.363v.617H5.92s-2.927-.332-2.927 4.282 2.555 4.45 2.555 4.45h1.524v-2.141s-.083-2.554 2.513-2.554zm-.056-5.74c-.084-.78.574-1.525 1.47-1.525.896 0 1.554.745 1.47 1.525-.084.78-.574 1.405-1.47 1.405-.896 0-1.386-.625-1.47-1.405z"/>
-                        <path d="M14.415 12.308h-4.328s-2.432-.04-2.432 2.35v3.951s-.369 2.391 4.409 2.391c4.573 0 4.288-1.983 4.288-1.983l-.006-2.055h-4.363v-.617h6.097s2.927.332 2.927-4.282-2.555-4.45-2.555-4.45h-1.524v2.141s.083 2.554-2.513 2.554zm.056 5.74c.084.78-.574 1.525-1.47 1.525-.896 0-1.554-.745-1.47-1.525.084-.78.574-1.405 1.47-1.405.896 0 1.386.625 1.47 1.405z"/>
-                    </svg>
-                    PyPI
-                </a>
-                <a href="https://www.npmjs.com/package/bleuscore-js" target="_blank" rel="noopener noreferrer" class="hero-link">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M3 3h18v18H3V3zm2.5 10.5v-7h4v7h-4zm5 0v-7h1.5v5.5h1v-5.5h1.5v7h-4zm5.5 0v-7h1.5v5.5h1v-3.5h1.5v7h-4z"/>
-                    </svg>
-                    NPM
-                </a>
-                <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener noreferrer" class="hero-link">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
-                    </svg>
-                    GitHub
-                </a>
-            </div>
+<body>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="#">
+                <span>bleuscore</span>
+                <span class="version-pill">Rust · Python · WASM</span>
+            </a>
+            <nav class="site-nav" aria-label="Primary">
+                <a href="#demo">Demo</a>
+                <a href="#optimizations">Optimizations</a>
+                <a href="#benchmarks">Benchmarks</a>
+                <a href="#usage">Usage</a>
+                <span class="nav-sep">·</span>
+                <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener">PyPI</a>
+                <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener">crates.io</a>
+                <a href="https://docs.rs/bleuscore" target="_blank" rel="noopener">Docs</a>
+            </nav>
         </div>
-    </div>
+    </header>
 
-    <!-- Main Content -->
-    <main class="main-content">
-        <section class="config-bar">
-            <div class="max-w-6xl mx-auto px-4">
-                <div class="config-panel" aria-label="Configuration">
-                    <div class="config-group">
-                        <label for="ngram" class="label config-label">N-gram Order</label>
-                        <input type="number" id="ngram" class="input config-ngram" value="4" min="1" max="10">
-                    </div>
+    <main>
+        <div class="wide">
+            <section class="hero" style="margin-top: 0;">
+                <h1>bleuscore: <span class="accent">140× faster</span> BLEU in pure Rust</h1>
+                <p class="hero-dek">
+                    Zero-allocation bitset n-gram matching and a single-pass SWAR 13a tokenizer — scoring 1,000,000 real WMT sentence pairs in 417&nbsp;ms with bit-exact parity (<code>&lt;&nbsp;1.2e-16</code>) against Hugging&nbsp;Face <code>evaluate</code> and <code>sacrebleu</code>.
+                </p>
+                <div class="hero-links">
+                    <a class="primary-link" href="#demo">Try live in your browser ↓</a>
+                    <span class="nav-sep">·</span>
+                    <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">Code</a>
+                    <span class="nav-sep">·</span>
+                    <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener">PyPI</a>
+                    <span class="nav-sep">·</span>
+                    <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener">crates.io</a>
+                    <span class="nav-sep">·</span>
+                    <a href="https://www.npmjs.com/package/bleuscore-js" target="_blank" rel="noopener">npm</a>
+                </div>
+                <div class="hero-pills">
+                    <span class="pill"><strong>142×</strong> vs HF evaluate</span>
+                    <span class="pill"><strong>137×</strong> vs SacreBLEU</span>
+                    <span class="pill"><strong>2.4M</strong> sent/s · Apple M4 Pro</span>
+                    <span class="pill"><strong>0</strong> regex · <strong>0</strong> heap allocs / pair</span>
+                </div>
+            </section>
 
-                    <div class="config-group">
-                        <label class="label config-label">Smoothing</label>
-                        <div class="config-smoothing">
-                            <input type="checkbox" id="smoothing" class="checkbox">
-                            <label for="smoothing">Enable</label>
+            <!-- Live Interactive WASM Demo -->
+            <section id="demo" style="margin-top: 12px;">
+                <div class="widget-wrap">
+                    <div class="demo-toolbar">
+                        <div class="control-group">
+                            <label for="preset-select">Preset</label>
+                            <select id="preset-select" class="ctrl-select">
+                                <option value="wmt">WMT News Translation</option>
+                                <option value="quickstart">Quick Start (HF evaluate)</option>
+                                <option value="multiref">Multi-Reference (Shortest vs Closest)</option>
+                                <option value="entities">13a Entities &amp; &lt;skipped&gt;</option>
+                            </select>
                         </div>
+
+                        <div class="control-group">
+                            <label>Ref length</label>
+                            <div class="segmented" role="group" aria-label="Reference length method">
+                                <button type="button" class="seg-btn is-active" data-ref-method="shortest" aria-pressed="true">Shortest (HF)</button>
+                                <button type="button" class="seg-btn" data-ref-method="closest" aria-pressed="false">Closest (SacreBLEU)</button>
+                            </div>
+                        </div>
+
+                        <div class="control-group">
+                            <label for="max-order">Max order</label>
+                            <select id="max-order" class="ctrl-select">
+                                <option value="1">1-gram</option>
+                                <option value="2">2-gram</option>
+                                <option value="3">3-gram</option>
+                                <option value="4" selected>4-gram</option>
+                                <option value="5">5-gram</option>
+                                <option value="6">6-gram</option>
+                            </select>
+                        </div>
+
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="smooth-toggle">
+                            <span>Smooth (+1)</span>
+                        </label>
+
+                        <span id="wasm-status" class="demo-status">Loading WASM…</span>
                     </div>
 
-                    <div class="config-group config-mode">
-                        <label class="label config-label">Reference Length Mode</label>
-                        <div class="mode-control">
-                            <div class="mode-switch" role="group" aria-label="Reference length mode">
-                                <button type="button" class="mode-option is-active" data-ref-len-method="shortest" aria-pressed="true">
-                                    <span class="mode-name">Shortest</span>
-                                    <span class="mode-source">HuggingFace</span>
-                                </button>
-                                <button type="button" class="mode-option" data-ref-len-method="closest" aria-pressed="false">
-                                    <span class="mode-name">Closest</span>
-                                    <span class="mode-source">SacreBLEU</span>
-                                </button>
+                    <div class="demo-grid">
+                        <div>
+                            <div class="pairs-header">
+                                <span class="panel-label">Corpus Pairs</span>
+                                <button type="button" id="add-pair-btn" class="text-btn">+ Add pair</button>
                             </div>
-                            <div class="help-wrap">
-                                <button type="button" class="help-button" aria-label="Reference length mode help">?</button>
-                                <div class="help-tooltip" role="tooltip">
-                                    <div class="help-title">Reference length mode</div>
-                                    <div class="help-copy">
-                                        <strong>Shortest</strong> uses the shortest reference for brevity penalty and matches HuggingFace evaluate / TF NMT behavior.<br><br>
-                                        <strong>Closest</strong> uses the reference length closest to each prediction, with shorter winning ties, matching SacreBLEU / NIST mteval-v13a.
-                                    </div>
+                            <div id="pairs-list" class="pairs-list"></div>
+                            <p class="demo-footnote">
+                                Runs the exact Rust engine compiled to WebAssembly locally in your browser — updates live as you edit.
+                            </p>
+                        </div>
+
+                        <div class="output-panel">
+                            <div class="pairs-header" style="margin-bottom: 12px;">
+                                <span class="panel-label">BLEU Score</span>
+                                <span id="latency-badge" class="latency-badge">WASM —</span>
+                            </div>
+
+                            <div class="score-row">
+                                <div class="score-main">
+                                    <span id="bleu-score" class="score-number">—</span>
+                                    <span id="bleu-pct" class="score-pct"></span>
                                 </div>
                             </div>
+
+                            <div class="stats-grid">
+                                <div class="stat-cell">
+                                    <div class="stat-key">Brevity Penalty</div>
+                                    <div id="stat-bp" class="stat-val">—</div>
+                                </div>
+                                <div class="stat-cell">
+                                    <div class="stat-key">Length Ratio</div>
+                                    <div id="stat-ratio" class="stat-val">—</div>
+                                </div>
+                                <div class="stat-cell">
+                                    <div class="stat-key">Hyp Tokens</div>
+                                    <div id="stat-hyp-len" class="stat-val">—</div>
+                                </div>
+                                <div class="stat-cell">
+                                    <div class="stat-key">Ref Tokens</div>
+                                    <div id="stat-ref-len" class="stat-val">—</div>
+                                </div>
+                            </div>
+
+                            <div class="panel-label" style="margin-bottom: 8px;">N-gram Precisions</div>
+                            <div id="precisions-list" class="precisions-list"></div>
+
+                            <div id="error-banner" class="error-banner" hidden></div>
                         </div>
                     </div>
+                </div>
+            </section>
+        </div>
 
-                    <button id="calculate-btn" class="btn btn-primary config-action">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2">
-                            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+        <!-- Core Optimizations -->
+        <section id="optimizations">
+            <div class="wrap">
+                <div class="section-head">
+                    <h2>How it gets 140× faster</h2>
+                    <p class="section-lede">
+                        Standard BLEU implementations spend most of their time inside regex backtracking, Python dictionaries, and per-sentence heap allocations. <code>bleuscore</code> fuses tokenization and n-gram matching into four compact Rust mechanisms.
+                    </p>
+                </div>
+            </div>
+
+            <div class="wide">
+                <div class="components-grid">
+                    <article class="comp-card">
+                        <div>
+                            <h3>1. Single-pass LUT + SWAR 13a tokenizer</h3>
+                            <p>
+                                Replaces 4-pass <code>regex</code> substitution with a 256-byte ASCII lookup table and 8-byte SWAR fast-scan. Normal text never allocates a buffer; only <code>&lt;skipped&gt;</code> or <code>-\n</code> triggers the normalization fallback.
+                            </p>
+                        </div>
+                        <svg class="comp-diagram" viewBox="0 0 336 68" aria-hidden="true">
+                            <rect x="8" y="14" width="80" height="40" rx="5" fill="#f3f7fb" stroke="#cfe0f0"/>
+                            <text x="48" y="31" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#164f78">8B SWAR</text>
+                            <text x="48" y="45" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#55555a">ASCII scan</text>
+                            <path d="M90 34 H114" stroke="#1f77b4" stroke-width="1.5"/>
+                            <polygon points="116,34 110,31 110,37" fill="#1f77b4"/>
+                            <rect x="118" y="14" width="90" height="40" rx="5" fill="#f3f7fb" stroke="#1f77b4"/>
+                            <text x="163" y="31" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#1f77b4">256B LUT</text>
+                            <text x="163" y="45" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#55555a">13a rules</text>
+                            <path d="M210 34 H234" stroke="#1f77b4" stroke-width="1.5"/>
+                            <polygon points="236,34 230,31 230,37" fill="#1f77b4"/>
+                            <rect x="238" y="14" width="90" height="40" rx="5" fill="#fcfcfd" stroke="#e5e5e8"/>
+                            <text x="283" y="31" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#111111">&amp;[u8] slice</text>
+                            <text x="283" y="45" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#55555a">0 alloc</text>
                         </svg>
-                        Calculate BLEU Score
-                    </button>
+                    </article>
+
+                    <article class="comp-card">
+                        <div>
+                            <h3>2. Register-bitset n-gram matching</h3>
+                            <p>
+                                For <code>max_order ≤ 4</code> and hypotheses up to 64 tokens (99%+ of sentences), n-gram hash tables vanish completely. Clipped overlap across multiple references reduces to four <code>u64</code> bitmasks: <code>max_used |= cur_used</code> and <code>count_ones()</code>.
+                            </p>
+                        </div>
+                        <svg class="comp-diagram" viewBox="0 0 320 68" aria-hidden="true">
+                            <text x="14" y="23" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#55555a">1-gram u64</text>
+                            <rect x="86" y="13" width="144" height="12" rx="3" fill="#f3f7fb" stroke="#cfe0f0"/>
+                            <rect x="92" y="15" width="18" height="8" rx="1.5" fill="#1f77b4"/>
+                            <rect x="116" y="15" width="12" height="8" rx="1.5" fill="#1f77b4"/>
+                            <rect x="146" y="15" width="24" height="8" rx="1.5" fill="#1f77b4"/>
+                            <rect x="190" y="15" width="18" height="8" rx="1.5" fill="#1f77b4"/>
+                            <text x="14" y="43" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#55555a">2..4-gram</text>
+                            <rect x="86" y="33" width="144" height="12" rx="3" fill="#f3f7fb" stroke="#cfe0f0"/>
+                            <rect x="92" y="35" width="12" height="8" rx="1.5" fill="#1f77b4" opacity="0.75"/>
+                            <rect x="146" y="35" width="18" height="8" rx="1.5" fill="#1f77b4" opacity="0.75"/>
+                            <text x="14" y="59" font-family="IBM Plex Mono, monospace" font-size="9" fill="#164f78">no HashMap · popcnt(max_used)</text>
+                            <rect x="242" y="16" width="66" height="36" rx="5" fill="#f3f7fb" stroke="#1f77b4"/>
+                            <text x="275" y="32" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#1f77b4">popcnt</text>
+                            <text x="275" y="45" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#55555a">1 cycle</text>
+                        </svg>
+                    </article>
+
+                    <article class="comp-card">
+                        <div>
+                            <h3>3. Zero-alloc thread-local scratch</h3>
+                            <p>
+                                Tokens ≤ 16 bytes pack inline into <code>(u64, u64)</code> registers and hash with a single Fibonacci multiply. A generation-stamped thread-local intern table resets in O(1) without clearing memory or allocating per sentence.
+                            </p>
+                        </div>
+                        <svg class="comp-diagram" viewBox="0 0 320 68" aria-hidden="true">
+                            <rect x="12" y="14" width="106" height="40" rx="5" fill="#f3f7fb" stroke="#cfe0f0"/>
+                            <text x="65" y="31" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#164f78">(u64, u64) key</text>
+                            <text x="65" y="45" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#55555a">≤16B inline</text>
+                            <path d="M120 34 H144" stroke="#1f77b4" stroke-width="1.5"/>
+                            <polygon points="146,34 140,31 140,37" fill="#1f77b4"/>
+                            <rect x="148" y="14" width="160" height="40" rx="5" fill="#fcfcfd" stroke="#1f77b4"/>
+                            <text x="228" y="31" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#1f77b4">TLS Intern Table</text>
+                            <text x="228" y="45" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#55555a">gen += 1 · O(1) reset</text>
+                        </svg>
+                    </article>
+
+                    <article class="comp-card">
+                        <div>
+                            <h3>4. Chunked Rayon &amp; Python GIL release</h3>
+                            <p>
+                                Work is split via coarse <code>par_chunks</code> so every worker reuses warm L1 scratch memory with zero lock contention. In Python, <code>py.detach()</code> releases the GIL so all CPU cores run unblocked.
+                            </p>
+                        </div>
+                        <svg class="comp-diagram" viewBox="0 0 320 68" aria-hidden="true">
+                            <rect x="12" y="16" width="84" height="36" rx="5" fill="#fcfcfd" stroke="#e5e5e8"/>
+                            <text x="54" y="32" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#111111">py.detach()</text>
+                            <text x="54" y="44" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#55555a">GIL released</text>
+                            <path d="M98 34 H120" stroke="#1f77b4" stroke-width="1.5"/>
+                            <polygon points="122,34 116,31 116,37" fill="#1f77b4"/>
+                            <rect x="124" y="10" width="96" height="14" rx="3" fill="#f3f7fb" stroke="#1f77b4"/>
+                            <rect x="124" y="27" width="96" height="14" rx="3" fill="#f3f7fb" stroke="#1f77b4"/>
+                            <rect x="124" y="44" width="96" height="14" rx="3" fill="#f3f7fb" stroke="#1f77b4"/>
+                            <text x="172" y="20" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#164f78">chunk 0 · core 0</text>
+                            <text x="172" y="37" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#164f78">chunk 1 · core 1</text>
+                            <text x="172" y="54" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#164f78">chunk k · core k</text>
+                            <path d="M222 34 H244" stroke="#1f77b4" stroke-width="1.5"/>
+                            <polygon points="246,34 240,31 240,37" fill="#1f77b4"/>
+                            <rect x="248" y="16" width="60" height="36" rx="5" fill="#f3f7fb" stroke="#cfe0f0"/>
+                            <text x="278" y="32" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="#1f77b4">reduce</text>
+                            <text x="278" y="44" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#55555a">FastStat</text>
+                        </svg>
+                    </article>
+                </div>
+            </div>
+
+            <div class="wrap">
+                <details class="aside">
+                    <summary>Why removing the global LRU cache made real corpora faster</summary>
+                    <p>
+                        Earlier versions wrapped tokenization in two global <code>Mutex</code>-locked LRU caches (<code>#[cached]</code>). On repeated toy benchmarks this masked regex cost, but on real corpora with unique sentences every worker thread contended on the same mutexes and cloned <code>Vec&lt;String&gt;</code> on misses, capping 14 cores to ~40&nbsp;MB/s. Removing global state and replacing regex with the fused SWAR + bitset engine pushed throughput to ~4.9&nbsp;GB/s.
+                    </p>
+                </details>
+            </div>
+        </section>
+
+        <!-- Benchmarks -->
+        <section id="benchmarks">
+            <div class="wrap">
+                <div class="section-head">
+                    <h2>Real WMT corpus benchmarks</h2>
+                    <p class="section-lede">
+                        Measured in-process on <a href="https://huggingface.co/datasets/RicardoRei/wmt-da-human-evaluation" target="_blank" rel="noopener"><code>RicardoRei/wmt-da-human-evaluation</code></a> (real WMT17–WMT22 machine-translation outputs vs. human references; 842,752 unique predictions at <code>N = 1M</code>, Apple M4 Pro 14 cores, Python 3.12). Numerical parity is verified before every timed run (max diff <code>5.6e-17</code> vs. HF, <code>1.1e-16</code> vs. SacreBLEU).
+                    </p>
+                </div>
+
+                <div class="table-wrap">
+                    <table class="metric-table">
+                        <thead>
+                            <tr>
+                                <th>Corpus Size (N)</th>
+                                <th>bleuscore</th>
+                                <th>sacrebleu</th>
+                                <th>HF evaluate</th>
+                                <th>vs SacreBLEU</th>
+                                <th>vs HF</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>1,000</strong></td>
+                                <td class="col-ours">0.59 ms</td>
+                                <td class="col-base">38.04 ms</td>
+                                <td class="col-base">68.44 ms</td>
+                                <td class="col-ours">64.2×</td>
+                                <td class="col-ours">115.5×</td>
+                            </tr>
+                            <tr>
+                                <td><strong>10,000</strong></td>
+                                <td class="col-ours">4.78 ms</td>
+                                <td class="col-base">368.58 ms</td>
+                                <td class="col-base">507.23 ms</td>
+                                <td class="col-ours">77.1×</td>
+                                <td class="col-ours">106.1×</td>
+                            </tr>
+                            <tr>
+                                <td><strong>100,000</strong></td>
+                                <td class="col-ours">39.32 ms</td>
+                                <td class="col-base">3.822 s</td>
+                                <td class="col-base">4.987 s</td>
+                                <td class="col-ours">97.2×</td>
+                                <td class="col-ours">126.8×</td>
+                            </tr>
+                            <tr>
+                                <td><strong>1,000,000</strong></td>
+                                <td class="col-ours">417.19 ms</td>
+                                <td class="col-base">57.207 s</td>
+                                <td class="col-base">59.242 s</td>
+                                <td class="col-ours">137.1×</td>
+                                <td class="col-ours">142.0×</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="wide">
+                <div class="widget-wrap">
+                    <figure class="bench-figure">
+                        <img id="bench-img" src="./bench.png" alt="BLEU computation performance on real WMT corpus (1K to 1M pairs)" loading="lazy">
+                        <figcaption>
+                            Mean compute time (log scale, lower is better) across 1K–1M real WMT sentence pairs. Click image to enlarge.
+                        </figcaption>
+                    </figure>
                 </div>
             </div>
         </section>
 
-        <div class="max-w-6xl mx-auto px-4 py-3">
-            <div class="grid lg:grid-cols-2 gap-4">
-                <!-- Left Side: Input Area -->
-                <div class="space-y-4">
-                    <!-- Predictions & References -->
-                    <div class="card">
-                        <div class="card-header">
-                            <h2 class="card-title">Predictions & References</h2>
-                            <p class="card-description">
-                                Add your machine translation predictions and their corresponding reference translations.
-                            </p>
-                        </div>
-                        <div class="card-content">
-                            <div id="predictions-container" class="space-y-3">
-                                <!-- Prediction items will be dynamically added here -->
-                            </div>
-                            
-                            <button id="add-prediction-btn" class="add-button mt-3">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <line x1="12" y1="5" x2="12" y2="19"></line>
-                                    <line x1="5" y1="12" x2="19" y2="12"></line>
-                                </svg>
-                                Add Prediction
-                            </button>
-                        </div>
-                    </div>
+        <!-- Drop-in Usage -->
+        <section id="usage">
+            <div class="wrap">
+                <div class="section-head">
+                    <h2>Drop-in usage</h2>
+                    <p class="section-lede">
+                        Identical interface to Hugging&nbsp;Face <code>evaluate</code>, with native packages for Python, Rust, and WebAssembly.
+                    </p>
                 </div>
 
-                <!-- Right Side: Results -->
-                <div class="sticky-sidebar">
-                    <!-- Loading State -->
-                    <div id="loading" class="hidden card">
-                        <div class="card-content text-center">
-                            <div class="loading-spinner mx-auto mb-3"></div>
-                            <p class="text-muted-foreground">Calculating BLEU score...</p>
+                <div class="code-card">
+                    <div class="code-tabs">
+                        <div class="tab-group" role="tablist">
+                            <button type="button" class="tab-btn is-active" data-lang="python" role="tab" aria-selected="true">Python</button>
+                            <button type="button" class="tab-btn" data-lang="rust" role="tab" aria-selected="false">Rust</button>
+                            <button type="button" class="tab-btn" data-lang="js" role="tab" aria-selected="false">JavaScript (WASM)</button>
                         </div>
+                        <button type="button" id="copy-code-btn" class="text-btn">Copy</button>
                     </div>
 
-                    <!-- Error State -->
-                    <div id="error" class="hidden error-alert mb-4">
-                        <div class="font-medium mb-1">Error</div>
-                        <div id="error-message" class="text-sm"></div>
-                    </div>
+                    <pre class="code-block" data-code="python">pip install bleuscore
 
-                    <!-- Results -->
-                    <div id="results" class="hidden space-y-4">
-                        <!-- Main Score -->
-                        <div class="card">
-                            <div class="card-content score-display">
-                                <div class="mb-2">
-                                    <div class="score-number" id="score">0.0000</div>
-                                    <div class="badge badge-secondary mt-2" id="score-meaning">-</div>
-                                </div>
-                            </div>
-                        </div>
+import bleuscore
 
-                        <!-- Detailed Metrics -->
-                        <div class="card">
-                            <div class="card-header">
-                                <h3 class="card-title">Detailed Metrics</h3>
-                            </div>
-                            <div class="card-content">
-                                <div class="metric-grid">
-                                    <div class="metric-item">
-                                        <span class="metric-label">BLEU Score</span>
-                                        <span class="metric-value" id="bleu-detailed">-</span>
-                                    </div>
-                                    <div class="metric-item">
-                                        <span class="metric-label">Brevity Penalty</span>
-                                        <span class="metric-value" id="brevity-penalty">-</span>
-                                    </div>
-                                    <div class="metric-item">
-                                        <span class="metric-label">Length Ratio</span>
-                                        <span class="metric-value" id="length-ratio">-</span>
-                                    </div>
-                                    <div class="metric-item">
-                                        <span class="metric-label">Translation Length</span>
-                                        <span class="metric-value" id="translation-length">-</span>
-                                    </div>
-                                    <div class="metric-item">
-                                        <span class="metric-label">Reference Length</span>
-                                        <span class="metric-value" id="reference-length">-</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+res = bleuscore.compute(
+    predictions=["hello there general kenobi", "foo bar foobar"],
+    references=[["hello there general kenobi", "hello there !"], ["foo bar foobar"]],
+    ref_len_method="shortest",  # or "closest" / "sacrebleu"
+)</pre>
 
-                        <!-- N-gram Precisions -->
-                        <div class="card">
-                            <div class="card-header">
-                                <h3 class="card-title">N-gram Precisions</h3>
-                            </div>
-                            <div class="card-content">
-                                <div id="ngram-precisions" class="space-y-2">
-                                    <!-- Precision bars will be inserted here -->
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <pre class="code-block" data-code="rust" hidden>cargo add bleuscore
 
-                    <!-- Default State -->
-                    <div id="default-state" class="card">
-                        <div class="card-content text-center py-8">
-                            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="mx-auto mb-3 text-muted-foreground">
-                                <path d="M3 3v18h18"></path>
-                                <path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"></path>
-                            </svg>
-                            <h3 class="card-title mb-2">Ready to Calculate</h3>
-                            <p class="card-description">
-                                Add your predictions and references, then click "Calculate BLEU Score" to see the results.
-                            </p>
-                        </div>
-                    </div>
+use bleuscore::{try_compute_score, RefLenMethod};
+
+let refs = vec![vec!["Hello, World!".to_string()]];
+let preds = vec!["Yellow, World!".to_string()];
+let score = try_compute_score(&amp;refs, &amp;preds, 4, true, RefLenMethod::Shortest)?;</pre>
+
+                    <pre class="code-block" data-code="js" hidden>npm install bleuscore-js
+
+import init, { compute_score } from "bleuscore-js";
+
+await init();
+const res = compute_score(
+    [["hello there general kenobi", "hello there !"]],
+    ["hello there general kenobi"],
+    4, false, "shortest"
+);</pre>
                 </div>
             </div>
-        </div>
+        </section>
     </main>
 
-    <!-- Footer -->
-    <footer class="footer">
-        <p>Created by 
-            <a href="https://github.com/shenxiangzhuang" target="_blank" rel="noopener noreferrer" class="footer-link">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
-                </svg>
-                Mathew Shen
-            </a> • Powered by Rust + WebAssembly
-        </p>
+    <footer class="site-footer">
+        <div class="wrap footer-inner">
+            <span>MIT License · Built with Rust &amp; WebAssembly</span>
+            <span>
+                <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">GitHub</a> ·
+                <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener">PyPI</a> ·
+                <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener">crates.io</a> ·
+                <a href="https://docs.rs/bleuscore" target="_blank" rel="noopener">Docs</a>
+            </span>
+        </div>
     </footer>
+
+    <div id="lightbox" class="lightbox" role="dialog" aria-label="Enlarged benchmark chart">
+        <img id="lightbox-img" src="./bench.png" alt="Enlarged benchmark chart">
+    </div>
+
+    <script type="module" src="./app.js"></script>
 </body>
-</html> 
+</html>
