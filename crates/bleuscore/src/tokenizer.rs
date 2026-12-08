@@ -1,17 +1,218 @@
-use regex::Regex;
-use std::sync::LazyLock;
+const CLS_NORMAL: u8 = 0;
+const CLS_DIGIT: u8 = 1;
+const CLS_ASCII_WS: u8 = 2;
+const CLS_RULE1: u8 = 3;
+const CLS_DOT_COMMA: u8 = 4;
+const CLS_DASH: u8 = 5;
+const CLS_NON_ASCII: u8 = 6;
 
-pub static REGEX_ARRAY: LazyLock<[(Regex, &'static str); 4]> = LazyLock::new(|| {
-    [
-        (
-            Regex::new(r"([\{-\~\[-\` -\&\(-\+\:-\@\/])").unwrap(),
-            r" $1 ",
-        ),
-        (Regex::new(r"([^0-9])([\.,])").unwrap(), r"$1 $2 "),
-        (Regex::new(r"([\.,])([^0-9])").unwrap(), r" $1 $2"),
-        (Regex::new(r"([0-9])(-)").unwrap(), r"$1 $2 "),
-    ]
-});
+const fn build_char_class_table() -> [u8; 256] {
+    let mut table = [CLS_NORMAL; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let b = i as u8;
+        table[i] = if b >= 0x80 {
+            CLS_NON_ASCII
+        } else if b.is_ascii_digit() {
+            CLS_DIGIT
+        } else if b == b' ' || (b >= 0x09 && b <= 0x0D) {
+            CLS_ASCII_WS
+        } else if b == b'.' || b == b',' {
+            CLS_DOT_COMMA
+        } else if b == b'-' {
+            CLS_DASH
+        } else if matches!(
+            b,
+            0x21..=0x26 | 0x28..=0x2B | 0x2F | 0x3A..=0x40 | 0x5B..=0x60 | 0x7B..=0x7E
+        ) {
+            CLS_RULE1
+        } else {
+            CLS_NORMAL
+        };
+        i += 1;
+    }
+    table
+}
+
+static CHAR_CLASS: [u8; 256] = build_char_class_table();
+
+#[inline]
+pub(crate) fn for_each_token_regex<'a>(s: &'a str, pad: bool, mut emit: impl FnMut(&'a str)) {
+    let bytes = s.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut tok_start = usize::MAX;
+    let mut prev_consumed_by_r2 = false;
+
+    while i < len {
+        let b = bytes[i];
+        let cls = CHAR_CLASS[b as usize];
+
+        if cls <= CLS_DIGIT {
+            if tok_start == usize::MAX {
+                tok_start = i;
+            }
+            prev_consumed_by_r2 = false;
+            i += 1;
+            while i < len && CHAR_CLASS[bytes[i] as usize] <= CLS_DIGIT {
+                i += 1;
+            }
+            continue;
+        }
+
+        match cls {
+            CLS_ASCII_WS => {
+                if tok_start != usize::MAX {
+                    emit(&s[tok_start..i]);
+                    tok_start = usize::MAX;
+                }
+                prev_consumed_by_r2 = false;
+                i += 1;
+            }
+            CLS_RULE1 => {
+                if tok_start != usize::MAX {
+                    emit(&s[tok_start..i]);
+                    tok_start = usize::MAX;
+                }
+                emit(&s[i..i + 1]);
+                prev_consumed_by_r2 = false;
+                i += 1;
+            }
+            CLS_DOT_COMMA => {
+                let prev_non_digit = if i == 0 {
+                    pad
+                } else {
+                    !bytes[i - 1].is_ascii_digit()
+                };
+                let split = if prev_non_digit && !prev_consumed_by_r2 {
+                    prev_consumed_by_r2 = true;
+                    true
+                } else {
+                    prev_consumed_by_r2 = false;
+                    if i + 1 == len {
+                        pad
+                    } else {
+                        !bytes[i + 1].is_ascii_digit()
+                    }
+                };
+                if split {
+                    if tok_start != usize::MAX {
+                        emit(&s[tok_start..i]);
+                        tok_start = usize::MAX;
+                    }
+                    emit(&s[i..i + 1]);
+                } else if tok_start == usize::MAX {
+                    tok_start = i;
+                }
+                i += 1;
+            }
+            CLS_DASH => {
+                prev_consumed_by_r2 = false;
+                if i > 0 && bytes[i - 1].is_ascii_digit() {
+                    if tok_start != usize::MAX {
+                        emit(&s[tok_start..i]);
+                        tok_start = usize::MAX;
+                    }
+                    emit(&s[i..i + 1]);
+                } else if tok_start == usize::MAX {
+                    tok_start = i;
+                }
+                i += 1;
+            }
+            _ => {
+                let ch = s[i..].chars().next().unwrap();
+                let ch_len = ch.len_utf8();
+                prev_consumed_by_r2 = false;
+                if ch.is_whitespace() {
+                    if tok_start != usize::MAX {
+                        emit(&s[tok_start..i]);
+                        tok_start = usize::MAX;
+                    }
+                } else if tok_start == usize::MAX {
+                    tok_start = i;
+                }
+                i += ch_len;
+            }
+        }
+    }
+
+    if tok_start != usize::MAX {
+        emit(&s[tok_start..len]);
+    }
+}
+
+#[inline]
+fn decode_html_entities_into(src: &str, out: &mut String) {
+    out.clear();
+    out.reserve(src.len());
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut chunk_start = 0usize;
+    let mut i = 0usize;
+
+    while i < len {
+        if bytes[i] == b'&' {
+            let rem = &bytes[i..];
+            let replacement = if rem.starts_with(b"&quot;") {
+                Some(('"', 6))
+            } else if rem.starts_with(b"&amp;") {
+                let after = &rem[5..];
+                if after.starts_with(b"lt;") {
+                    Some(('<', 8))
+                } else if after.starts_with(b"gt;") {
+                    Some(('>', 8))
+                } else {
+                    Some(('&', 5))
+                }
+            } else if rem.starts_with(b"&lt;") {
+                Some(('<', 4))
+            } else if rem.starts_with(b"&gt;") {
+                Some(('>', 4))
+            } else {
+                None
+            };
+            if let Some((ch, skip)) = replacement {
+                out.push_str(&src[chunk_start..i]);
+                out.push(ch);
+                i += skip;
+                chunk_start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&src[chunk_start..len]);
+}
+
+fn normalize_13a_slow(line: &str, scratch: &mut String) {
+    let bytes = line.as_bytes();
+    if !bytes.contains(&b'<') && !bytes.contains(&b'\n') {
+        decode_html_entities_into(line, scratch);
+        return;
+    }
+
+    let owned = line
+        .replace("<skipped>", "")
+        .replace("-\n", "")
+        .replace('\n', " ");
+    if owned.as_bytes().contains(&b'&') {
+        decode_html_entities_into(&owned, scratch);
+    } else {
+        scratch.clear();
+        scratch.push_str(&owned);
+    }
+}
+
+#[inline]
+pub(crate) fn for_each_token_13a(line: &str, scratch: &mut String, emit: impl FnMut(&str)) {
+    let bytes = line.as_bytes();
+    if !bytes.iter().any(|&b| b == b'\n' || b == b'<' || b == b'&') {
+        for_each_token_regex(line, true, emit);
+        return;
+    }
+    normalize_13a_slow(line, scratch);
+    for_each_token_regex(scratch.as_str(), true, emit);
+}
 
 pub trait Tokenizer {
     fn signature(&self) -> &str;
@@ -33,13 +234,9 @@ impl Tokenizer for TokenizerRegex {
     }
 
     fn tokenize(&self, line: &str) -> Vec<String> {
-        let mut res = std::borrow::Cow::Borrowed(line);
-        for &(ref re_capture, re_replace) in REGEX_ARRAY.iter() {
-            if let std::borrow::Cow::Owned(replaced) = re_capture.replace_all(&res, re_replace) {
-                res = std::borrow::Cow::Owned(replaced);
-            }
-        }
-        res.split_whitespace().map(str::to_string).collect()
+        let mut tokens = Vec::with_capacity(line.len() / 5 + 1);
+        for_each_token_regex(line, false, |tok| tokens.push(tok.to_owned()));
+        tokens
     }
 }
 
@@ -58,6 +255,40 @@ impl Tokenizer for Tokenizer13a {
     }
 
     fn tokenize(&self, line: &str) -> Vec<String> {
+        let mut scratch = String::new();
+        let mut tokens = Vec::with_capacity(line.len() / 5 + 1);
+        for_each_token_13a(line, &mut scratch, |tok| tokens.push(tok.to_owned()));
+        tokens
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::tokenizer::{Tokenizer, Tokenizer13a, TokenizerRegex};
+    use regex::Regex;
+    use std::sync::LazyLock;
+
+    static REF_REGEX: LazyLock<[(Regex, &'static str); 4]> = LazyLock::new(|| {
+        [
+            (
+                Regex::new(r"([\{-\~\[-\` -\&\(-\+\:-\@\/])").unwrap(),
+                r" $1 ",
+            ),
+            (Regex::new(r"([^0-9])([\.,])").unwrap(), r"$1 $2 "),
+            (Regex::new(r"([\.,])([^0-9])").unwrap(), r" $1 $2"),
+            (Regex::new(r"([0-9])(-)").unwrap(), r"$1 $2 "),
+        ]
+    });
+
+    fn ref_regex(line: &str) -> Vec<String> {
+        let mut res = line.to_string();
+        for &(ref re, rep) in REF_REGEX.iter() {
+            res = re.replace_all(&res, rep).into_owned();
+        }
+        res.split_whitespace().map(str::to_string).collect()
+    }
+
+    fn ref_13a(line: &str) -> Vec<String> {
         let mut res = line
             .replace("<skipped>", "")
             .replace("-\n", "")
@@ -69,23 +300,18 @@ impl Tokenizer for Tokenizer13a {
                 .replace("&lt;", "<")
                 .replace("&gt;", ">");
         }
-        TokenizerRegex.tokenize(&format!(" {res} "))
+        ref_regex(&format!(" {res} "))
     }
-}
-
-#[cfg(test)]
-mod test {
-    use crate::tokenizer::{Tokenizer, Tokenizer13a, TokenizerRegex};
 
     #[test]
     fn test_tokenize_regex() {
-        let tokenizer_regex = TokenizerRegex::new();
+        let t = TokenizerRegex::new();
         assert_eq!(
-            tokenizer_regex.tokenize("Hello, World!"),
+            t.tokenize("Hello, World!"),
             vec!["Hello", ",", "World", "!"]
         );
         assert_eq!(
-            tokenizer_regex.tokenize("/usr/sbin/sendmail - 0 errors, 12 warnings"),
+            t.tokenize("/usr/sbin/sendmail - 0 errors, 12 warnings"),
             vec![
                 "/", "usr", "/", "sbin", "/", "sendmail", "-", "0", "errors", ",", "12", "warnings"
             ]
@@ -94,16 +320,159 @@ mod test {
 
     #[test]
     fn test_tokenize_13a_regex() {
-        let tokenizer_13a = Tokenizer13a::new();
+        let t = Tokenizer13a::new();
         assert_eq!(
-            tokenizer_13a.tokenize("Hello, &quot;World!<skipped>"),
+            t.tokenize("Hello, &quot;World!<skipped>"),
             vec!["Hello", ",", "\"", "World", "!"]
         );
         assert_eq!(
-            tokenizer_13a.tokenize("/usr/sbin/sendmail - 0 errors, 12 warnings"),
+            t.tokenize("/usr/sbin/sendmail - 0 errors, 12 warnings"),
             vec![
                 "/", "usr", "/", "sbin", "/", "sendmail", "-", "0", "errors", ",", "12", "warnings"
             ]
         );
+    }
+
+    #[test]
+    fn test_exhaustive_differential_against_regex() {
+        let re_tok = TokenizerRegex::new();
+        let t13a = Tokenizer13a::new();
+
+        let edge_cases = [
+            "",
+            " ",
+            ".",
+            ",",
+            "-",
+            ".1",
+            "1.",
+            "..1",
+            "1..",
+            "a..2",
+            "a...2",
+            "a....2",
+            "1..2",
+            "1...2",
+            "1.2.3",
+            "1,2,3",
+            "1-2-3",
+            "1--2",
+            "1---2",
+            "1.-2",
+            "1-.2",
+            "a-2",
+            "1-",
+            "a'b",
+            "'1.2'",
+            "a.,b",
+            "0.,1",
+            "0,.1",
+            "1.\n2",
+            "1-\n2",
+            "-<skipped>\n2",
+            "&quot;&amp;&lt;&gt;",
+            "&amp;lt;",
+            "&amp;gt;",
+            "&amp;quot;",
+            "&amp;amp;lt;",
+            "&<skipped>quot;",
+            "&q-\nuot;",
+            "世.1",
+            "1.世",
+            "a\u{00A0}b\u{3000}c",
+            "1.\u{00A0}2",
+            "a\x0bb\x0cc\rd\te",
+        ];
+
+        for case in edge_cases {
+            assert_eq!(
+                re_tok.tokenize(case),
+                ref_regex(case),
+                "TokenizerRegex mismatch on {case:?}"
+            );
+            assert_eq!(
+                t13a.tokenize(case),
+                ref_13a(case),
+                "Tokenizer13a mismatch on {case:?}"
+            );
+        }
+
+        let alphabet = ["a", "0", ".", ",", "-", "!", "'", " ", "\n", "世"];
+        let mut buf = String::new();
+        for &a in &alphabet {
+            for &b in &alphabet {
+                for &c in &alphabet {
+                    for &d in &alphabet {
+                        buf.clear();
+                        buf.push_str(a);
+                        buf.push_str(b);
+                        buf.push_str(c);
+                        buf.push_str(d);
+                        assert_eq!(
+                            re_tok.tokenize(&buf),
+                            ref_regex(&buf),
+                            "TokenizerRegex mismatch on {buf:?}"
+                        );
+                        assert_eq!(
+                            t13a.tokenize(&buf),
+                            ref_13a(&buf),
+                            "Tokenizer13a mismatch on {buf:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut seed: u64 = 0x1234_5678_9abc_def0;
+        let mut next = || -> usize {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 33) as usize
+        };
+        let pieces = [
+            "a",
+            "Z",
+            "0",
+            "9",
+            ".",
+            ",",
+            "-",
+            "'",
+            " ",
+            "!",
+            "/",
+            ":",
+            "{",
+            "~",
+            "[",
+            "`",
+            "\n",
+            "-\n",
+            "<skipped>",
+            "&quot;",
+            "&amp;",
+            "&lt;",
+            "&gt;",
+            "&",
+            "<",
+            "世",
+            "\u{00A0}",
+        ];
+        for _ in 0..5_000 {
+            let n = 1 + next() % 20;
+            buf.clear();
+            for _ in 0..n {
+                buf.push_str(pieces[next() % pieces.len()]);
+            }
+            assert_eq!(
+                re_tok.tokenize(&buf),
+                ref_regex(&buf),
+                "TokenizerRegex fuzz mismatch on {buf:?}"
+            );
+            assert_eq!(
+                t13a.tokenize(&buf),
+                ref_13a(&buf),
+                "Tokenizer13a fuzz mismatch on {buf:?}"
+            );
+        }
     }
 }

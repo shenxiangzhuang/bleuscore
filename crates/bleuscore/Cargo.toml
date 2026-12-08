@@ -16,7 +16,6 @@ default = ["parallel"]
 parallel = ["dep:rayon"]
 
 [dependencies]
-regex.workspace = true
 rayon = { workspace = true, optional = true }
 ahash.workspace = true
 getrandom.workspace = true
@@ -26,6 +25,7 @@ getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
 
 [dev-dependencies]
 divan = { version = "4.1.0", package = "codspeed-divan-compat" }
+regex.workspace = true
 
 [[bench]]
 name = "bleu_bench"
