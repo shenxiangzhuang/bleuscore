@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   benchmark:
-    name: Run hyperfine benchmarks
+    name: Run real-corpus benchmarks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,38 +22,20 @@ jobs:
         uses: PyO3/maturin-action@v1
         with:
           args: --release --out dist --find-interpreter --manifest-path bindings/python/Cargo.toml
-          manylinux: auto
+          manylinux: 2_28
 
       - name: Install bleuscore and benchmark deps
         run: |
           pip install bleuscore --no-index --find-links dist --force-reinstall
-          pip install sacrebleu
+          pip install sacrebleu datasets
 
-      - name: Install hyperfine
+      - name: Run real WMT corpus benchmarks
         run: |
-          wget -q https://github.com/sharkdp/hyperfine/releases/download/v1.18.0/hyperfine_1.18.0_amd64.deb
-          sudo dpkg -i hyperfine_1.18.0_amd64.deb
-
-      - name: Run benchmarks
-        working-directory: benchmark
-        run: |
-          # Run each size as an independent hyperfine group
-          for N in 1000 10000 100000; do
-            hyperfine \
-              --warmup 1 \
-              --runs 3 \
-              --export-markdown "result_${N}.md" \
-              "python simple/rs_bleuscore.py $N" \
-              "python simple/local_hf_bleu.py $N"
-          done
-
-          # Merge per-size tables with size headers
-          > result.md
-          for N in 1000 10000 100000; do
-            echo "### N = ${N}" >> result.md
-            cat "result_${N}.md" >> result.md
-            echo >> result.md
-          done
+          python benchmark/run_bench.py \
+            --sizes 1000 10000 100000 \
+            --runs 3 \
+            --streaming \
+            --markdown benchmark/result.md
 
       - name: Read benchmark results
         id: bench
@@ -70,7 +52,7 @@ jobs:
         with:
           issue-number: ${{ github.event.pull_request.number }}
           comment-author: 'github-actions[bot]'
-          body-includes: Benchmark Results (hyperfine)
+          body-includes: Benchmark Results (Real WMT Corpus)
 
       - name: Post PR comment
         uses: peter-evans/create-or-update-comment@v5
@@ -79,10 +61,8 @@ jobs:
           issue-number: ${{ github.event.pull_request.number }}
           edit-mode: replace
           body: |
-            ## Benchmark Results (hyperfine)
-
-            > Each size is a separate group. `Relative` is normalized to the fastest command in that group (`rs_bleuscore`); `local_hf_bleu` shows how many times slower it is.
+            ## Benchmark Results (Real WMT Corpus)
 
             ${{ steps.bench.outputs.RESULT }}
 
-            > `bleuscore` vs `local_hf_bleu` · ${{ runner.os }} · [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            > `bleuscore` vs `sacrebleu` & `local_hf_bleu` · ${{ runner.os }} · [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})

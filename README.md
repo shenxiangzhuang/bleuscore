@@ -44,12 +44,11 @@ print(results)
 
 ## Benchmark
 
-**TLDR: We got more than 10x speedup when the corpus size beyond 100K**
+**TLDR: Up to 142x faster than Hugging Face `evaluate` BLEU and 137x faster than `sacrebleu` on 1,000,000 real WMT sentence pairs (~2.4M sentences/sec on Apple M4 Pro), with exact floating-point parity (`< 1.2e-16`).**
 
 <p align="center">
-  <img src="./benchmark/bench.png" alt="Benchmark" width="400" height="300">
+  <img src="./benchmark/bench.png" alt="BLEU Computation Performance on Real WMT Corpus" width="760">
 </p>
 
-We use the demo data shown in quick start to do this simple benchmark.
-You can check the [benchmark/simple](./benchmark/simple) for the benchmark source code.
-Detailed per-PR results are tracked automatically via the [Benchmark workflow](.github/workflows/benchmark.yml).
+Benchmarked in-process on real WMT17–WMT22 machine-translation outputs vs. human references ([`RicardoRei/wmt-da-human-evaluation`](https://huggingface.co/datasets/RicardoRei/wmt-da-human-evaluation)).
+See [benchmark/README.md](./benchmark/README.md) for the full table and reproduction instructions; per-PR results are tracked automatically via the [Benchmark workflow](.github/workflows/benchmark.yml).
