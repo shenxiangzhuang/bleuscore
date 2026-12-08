@@ -37,7 +37,10 @@ const fn build_char_class_table() -> [u8; 256] {
 static CHAR_CLASS: [u8; 256] = build_char_class_table();
 
 #[inline]
-pub(crate) fn for_each_token_regex<'a>(s: &'a str, pad: bool, mut emit: impl FnMut(&'a str)) {
+fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAIL: bool>(
+    s: &'a str,
+    mut emit: impl FnMut(&'a str),
+) -> bool {
     let bytes = s.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
@@ -54,14 +57,38 @@ pub(crate) fn for_each_token_regex<'a>(s: &'a str, pad: bool, mut emit: impl FnM
             }
             prev_consumed_by_r2 = false;
             i += 1;
+            while i + 8 <= len {
+                let w = u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+                let not_lower = (w
+                    | w.wrapping_add(0x0505_0505_0505_0505)
+                    | !w.wrapping_add(0x1f1f_1f1f_1f1f_1f1f))
+                    & 0x8080_8080_8080_8080;
+                if not_lower == 0 {
+                    i += 8;
+                    continue;
+                }
+                i += (not_lower.trailing_zeros() >> 3) as usize;
+                break;
+            }
             while i < len && CHAR_CLASS[bytes[i] as usize] <= CLS_DIGIT {
                 i += 1;
+            }
+            if i < len && bytes[i] == b' ' {
+                emit(&s[tok_start..i]);
+                tok_start = usize::MAX;
+                i += 1;
+                while i < len && bytes[i] == b' ' {
+                    i += 1;
+                }
             }
             continue;
         }
 
         match cls {
             CLS_ASCII_WS => {
+                if CHECK_BAIL && b == b'\n' && i > 0 && bytes[i - 1] == b'-' {
+                    return false;
+                }
                 if tok_start != usize::MAX {
                     emit(&s[tok_start..i]);
                     tok_start = usize::MAX;
@@ -70,17 +97,54 @@ pub(crate) fn for_each_token_regex<'a>(s: &'a str, pad: bool, mut emit: impl FnM
                 i += 1;
             }
             CLS_RULE1 => {
+                if CHECK_BAIL && b == b'<' && bytes[i..].starts_with(b"<skipped>") {
+                    return false;
+                }
                 if tok_start != usize::MAX {
                     emit(&s[tok_start..i]);
                     tok_start = usize::MAX;
                 }
-                emit(&s[i..i + 1]);
                 prev_consumed_by_r2 = false;
+                if DECODE_ENTITIES && b == b'&' {
+                    let rem = &bytes[i..];
+                    if rem.starts_with(b"&quot;") {
+                        emit("\"");
+                        i += 6;
+                        continue;
+                    }
+                    if rem.starts_with(b"&amp;") {
+                        let after = &rem[5..];
+                        if after.starts_with(b"lt;") {
+                            emit("<");
+                            i += 8;
+                            continue;
+                        }
+                        if after.starts_with(b"gt;") {
+                            emit(">");
+                            i += 8;
+                            continue;
+                        }
+                        emit("&");
+                        i += 5;
+                        continue;
+                    }
+                    if rem.starts_with(b"&lt;") {
+                        emit("<");
+                        i += 4;
+                        continue;
+                    }
+                    if rem.starts_with(b"&gt;") {
+                        emit(">");
+                        i += 4;
+                        continue;
+                    }
+                }
+                emit(&s[i..i + 1]);
                 i += 1;
             }
             CLS_DOT_COMMA => {
                 let prev_non_digit = if i == 0 {
-                    pad
+                    PAD
                 } else {
                     !bytes[i - 1].is_ascii_digit()
                 };
@@ -90,7 +154,7 @@ pub(crate) fn for_each_token_regex<'a>(s: &'a str, pad: bool, mut emit: impl FnM
                 } else {
                     prev_consumed_by_r2 = false;
                     if i + 1 == len {
-                        pad
+                        PAD
                     } else {
                         !bytes[i + 1].is_ascii_digit()
                     }
@@ -139,79 +203,26 @@ pub(crate) fn for_each_token_regex<'a>(s: &'a str, pad: bool, mut emit: impl FnM
     if tok_start != usize::MAX {
         emit(&s[tok_start..len]);
     }
+    true
 }
 
 #[inline]
-fn decode_html_entities_into(src: &str, out: &mut String) {
-    out.clear();
-    out.reserve(src.len());
-    let bytes = src.as_bytes();
-    let len = bytes.len();
-    let mut chunk_start = 0usize;
-    let mut i = 0usize;
-
-    while i < len {
-        if bytes[i] == b'&' {
-            let rem = &bytes[i..];
-            let replacement = if rem.starts_with(b"&quot;") {
-                Some(('"', 6))
-            } else if rem.starts_with(b"&amp;") {
-                let after = &rem[5..];
-                if after.starts_with(b"lt;") {
-                    Some(('<', 8))
-                } else if after.starts_with(b"gt;") {
-                    Some(('>', 8))
-                } else {
-                    Some(('&', 5))
-                }
-            } else if rem.starts_with(b"&lt;") {
-                Some(('<', 4))
-            } else if rem.starts_with(b"&gt;") {
-                Some(('>', 4))
-            } else {
-                None
-            };
-            if let Some((ch, skip)) = replacement {
-                out.push_str(&src[chunk_start..i]);
-                out.push(ch);
-                i += skip;
-                chunk_start = i;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    out.push_str(&src[chunk_start..len]);
+pub(crate) fn try_for_each_token_13a<'a>(s: &'a str, emit: impl FnMut(&'a str)) -> bool {
+    scan_tokens::<true, true, true>(s, emit)
 }
 
-fn normalize_13a_slow(line: &str, scratch: &mut String) {
-    let bytes = line.as_bytes();
-    if !bytes.contains(&b'<') && !bytes.contains(&b'\n') {
-        decode_html_entities_into(line, scratch);
-        return;
-    }
-
+pub(crate) fn normalize_13a_slow(line: &str, scratch: &mut String) {
     let owned = line
         .replace("<skipped>", "")
         .replace("-\n", "")
         .replace('\n', " ");
-    if owned.as_bytes().contains(&b'&') {
-        decode_html_entities_into(&owned, scratch);
-    } else {
-        scratch.clear();
-        scratch.push_str(&owned);
-    }
+    scratch.clear();
+    scratch.push_str(&owned);
 }
 
 #[inline]
-pub(crate) fn for_each_token_13a(line: &str, scratch: &mut String, emit: impl FnMut(&str)) {
-    let bytes = line.as_bytes();
-    if !bytes.iter().any(|&b| b == b'\n' || b == b'<' || b == b'&') {
-        for_each_token_regex(line, true, emit);
-        return;
-    }
-    normalize_13a_slow(line, scratch);
-    for_each_token_regex(scratch.as_str(), true, emit);
+pub(crate) fn for_each_token_13a_normalized<'a>(s: &'a str, emit: impl FnMut(&'a str)) {
+    let _ = scan_tokens::<true, true, false>(s, emit);
 }
 
 pub trait Tokenizer {
@@ -235,7 +246,7 @@ impl Tokenizer for TokenizerRegex {
 
     fn tokenize(&self, line: &str) -> Vec<String> {
         let mut tokens = Vec::with_capacity(line.len() / 5 + 1);
-        for_each_token_regex(line, false, |tok| tokens.push(tok.to_owned()));
+        scan_tokens::<false, false, false>(line, |tok| tokens.push(tok.to_owned()));
         tokens
     }
 }
@@ -255,9 +266,13 @@ impl Tokenizer for Tokenizer13a {
     }
 
     fn tokenize(&self, line: &str) -> Vec<String> {
-        let mut scratch = String::new();
         let mut tokens = Vec::with_capacity(line.len() / 5 + 1);
-        for_each_token_13a(line, &mut scratch, |tok| tokens.push(tok.to_owned()));
+        if !try_for_each_token_13a(line, |tok| tokens.push(tok.to_owned())) {
+            tokens.clear();
+            let mut scratch = String::new();
+            normalize_13a_slow(line, &mut scratch);
+            for_each_token_13a_normalized(&scratch, |tok| tokens.push(tok.to_owned()));
+        }
         tokens
     }
 }
@@ -370,6 +385,8 @@ mod test {
             "1.\n2",
             "1-\n2",
             "-<skipped>\n2",
+            "<<skipped>skipped> foo",
+            "--<skipped>\n foo",
             "&quot;&amp;&lt;&gt;",
             "&amp;lt;",
             "&amp;gt;",
@@ -377,6 +394,10 @@ mod test {
             "&amp;amp;lt;",
             "&<skipped>quot;",
             "&q-\nuot;",
+            "1.&quot;2",
+            "&quot;.2",
+            "1-&quot;",
+            "&quot;-2",
             "世.1",
             "1.世",
             "a\u{00A0}b\u{3000}c",
