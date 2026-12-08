@@ -49,8 +49,8 @@ def compute(
             - reference_length (int): Total length of selected references in tokens
     
     Raises:
-        AssertionError: If references or predictions are empty, or if their lengths don't match.
-        ValueError: If ref_len_method is not one of the accepted values.
+        ValueError: If references or predictions are empty, their lengths don't match,
+                    any reference group is empty, max_order == 0, or ref_len_method is invalid.
         
     Example:
         >>> import bleuscore
@@ -69,7 +69,6 @@ def compute(
     Note:
         - Uses 13a tokenization (same as SacreBLEU)
         - All inputs are automatically tokenized
-        - Empty inputs will raise an assertion error (fail-fast principle)
         - Number of predictions must equal number of reference groups
     """
     ...
