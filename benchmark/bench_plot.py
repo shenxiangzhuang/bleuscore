@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgba
 import numpy as np
 
 
@@ -58,9 +59,9 @@ def main() -> None:
         rs_times,
         width,
         label="bleuscore (Rust)",
-        color="#f59e0b",
-        edgecolor="#b45309",
-        linewidth=0.7,
+        facecolor=to_rgba("#f59e0b", 0.78),
+        edgecolor="#d97706",
+        linewidth=1.1,
         zorder=3,
     )
     bars_sb = ax.bar(
@@ -68,9 +69,9 @@ def main() -> None:
         sb_times,
         width,
         label="sacrebleu (Python)",
-        color="#14b8a6",
-        edgecolor="#0f766e",
-        linewidth=0.7,
+        facecolor=to_rgba("#14b8a6", 0.74),
+        edgecolor="#0d9488",
+        linewidth=1.1,
         zorder=3,
     )
     bars_hf = ax.bar(
@@ -78,9 +79,9 @@ def main() -> None:
         hf_times,
         width,
         label="HF evaluate BLEU (Python)",
-        color="#3b82f6",
-        edgecolor="#1d4ed8",
-        linewidth=0.7,
+        facecolor=to_rgba("#3b82f6", 0.74),
+        edgecolor="#2563eb",
+        linewidth=1.1,
         zorder=3,
     )
 
@@ -123,8 +124,8 @@ def main() -> None:
             color="#0f172a",
             bbox=dict(
                 boxstyle="round,pad=0.3",
-                facecolor="#fef3c7",
-                edgecolor="#f59e0b",
+                facecolor=to_rgba("#fef3c7", 0.85),
+                edgecolor=to_rgba("#f59e0b", 0.75),
                 linewidth=0.9,
             ),
         )
@@ -149,7 +150,14 @@ def main() -> None:
         fontsize=9.2,
         color="#475569",
     )
-    ax.legend(frameon=True, facecolor="white", edgecolor="#e2e8f0", fontsize=10, loc="upper left")
+    ax.legend(
+        frameon=True,
+        facecolor="white",
+        framealpha=0.85,
+        edgecolor="#e2e8f0",
+        fontsize=10,
+        loc="upper left",
+    )
 
     fig.tight_layout(rect=[0, 0, 1, 0.89])
     out_path = bench_dir / "bench.png"
