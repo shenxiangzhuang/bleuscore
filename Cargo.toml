@@ -27,6 +27,3 @@ lto = true
 codegen-units = 1
 strip = true
 opt-level = 3
-
-[profile.bench]
-inherits = "release"

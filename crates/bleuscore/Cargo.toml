@@ -23,21 +23,4 @@ ahash.workspace = true
 getrandom.workspace = true
 
 [dev-dependencies]
-divan = { version = "4.1.0", package = "codspeed-divan-compat" }
 regex.workspace = true
-
-[[bench]]
-name = "bleu_bench"
-harness = false
-
-[[bench]]
-name = "tokenizer_bench"
-harness = false
-
-[[bench]]
-name = "ngram_bench"
-harness = false
-
-[[bench]]
-name = "e2e_bench"
-harness = false
