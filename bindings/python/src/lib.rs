@@ -39,6 +39,7 @@ fn parse_ref_len_method(value: &str) -> PyResult<RefLenMethod> {
 #[pyfunction]
 #[pyo3(signature = (references, predictions, max_order=4, smooth=false, ref_len_method="shortest"))]
 fn compute(
+    py: Python<'_>,
     references: Vec<Vec<String>>,
     predictions: Vec<String>,
     max_order: usize,
@@ -46,17 +47,15 @@ fn compute(
     ref_len_method: &str,
 ) -> PyResult<Py<PyAny>> {
     let method = parse_ref_len_method(ref_len_method)?;
-    let bleu = compute_score(&references, &predictions, max_order, smooth, method);
-    Python::attach(|py| {
-        let bleu_dict = PyDict::new(py);
-        bleu_dict.set_item("bleu", bleu.bleu)?;
-        bleu_dict.set_item("precisions", bleu.precisions)?;
-        bleu_dict.set_item("brevity_penalty", bleu.brevity_penalty)?;
-        bleu_dict.set_item("length_ratio", bleu.length_ratio)?;
-        bleu_dict.set_item("translation_length", bleu.translation_length)?;
-        bleu_dict.set_item("reference_length", bleu.reference_length)?;
-        Ok(bleu_dict.into())
-    })
+    let bleu = py.detach(|| compute_score(&references, &predictions, max_order, smooth, method));
+    let bleu_dict = PyDict::new(py);
+    bleu_dict.set_item("bleu", bleu.bleu)?;
+    bleu_dict.set_item("precisions", bleu.precisions)?;
+    bleu_dict.set_item("brevity_penalty", bleu.brevity_penalty)?;
+    bleu_dict.set_item("length_ratio", bleu.length_ratio)?;
+    bleu_dict.set_item("translation_length", bleu.translation_length)?;
+    bleu_dict.set_item("reference_length", bleu.reference_length)?;
+    Ok(bleu_dict.into())
 }
 
 #[cfg(test)]
