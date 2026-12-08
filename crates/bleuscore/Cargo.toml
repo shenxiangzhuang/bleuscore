@@ -18,10 +18,9 @@ parallel = ["dep:rayon"]
 [dependencies]
 rayon = { workspace = true, optional = true }
 ahash.workspace = true
-getrandom.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+getrandom.workspace = true
 
 [dev-dependencies]
 divan = { version = "4.1.0", package = "codspeed-divan-compat" }

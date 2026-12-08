@@ -4,6 +4,8 @@ use ahash::AHashMap;
 use rayon::prelude::*;
 use std::cell::RefCell;
 use std::cmp::{max, min};
+use std::fmt;
+use std::str::FromStr;
 
 #[cfg(feature = "parallel")]
 const PARALLEL_THRESHOLD: usize = 64;
@@ -12,12 +14,64 @@ const FAST_MAX_ORDER: usize = 4;
 const FAST_MAX_TOKENS: usize = 64;
 const NONE_POS: u8 = u8::MAX;
 
+/// Errors returned when BLEU input invariants are violated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BleuError {
+    EmptyInput,
+    LengthMismatch {
+        references: usize,
+        predictions: usize,
+    },
+    EmptyReferences {
+        index: usize,
+    },
+    ZeroMaxOrder,
+    InvalidRefLenMethod(String),
+}
+
+impl fmt::Display for BleuError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyInput => write!(f, "references and predictions must not be empty"),
+            Self::LengthMismatch {
+                references,
+                predictions,
+            } => write!(
+                f,
+                "references length ({references}) does not match predictions length ({predictions})"
+            ),
+            Self::EmptyReferences { index } => {
+                write!(f, "references[{index}] must contain at least one reference")
+            }
+            Self::ZeroMaxOrder => write!(f, "max_order must be >= 1"),
+            Self::InvalidRefLenMethod(other) => write!(
+                f,
+                "Unknown ref_len_method {other:?}. Valid values: \"shortest\", \"hf\", \"closest\", \"sacrebleu\"."
+            ),
+        }
+    }
+}
+
+impl std::error::Error for BleuError {}
+
 /// Method for selecting the effective reference length in multi-reference BLEU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RefLenMethod {
     #[default]
     Shortest,
     Closest,
+}
+
+impl FromStr for RefLenMethod {
+    type Err = BleuError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "shortest" | "hf" => Ok(Self::Shortest),
+            "closest" | "sacrebleu" => Ok(Self::Closest),
+            other => Err(BleuError::InvalidRefLenMethod(other.to_owned())),
+        }
+    }
 }
 
 /// The BLEU score data struct.
@@ -600,36 +654,46 @@ fn score_chunk_general(
     })
 }
 
-/// Compute the BLEU score with `Tokenizer13a` as default tokenizer.
-pub fn compute_score(
+/// Compute the BLEU score with `Tokenizer13a`, returning `Err(BleuError)` on invalid inputs.
+pub fn try_compute_score(
     references: &[Vec<String>],
     predictions: &[String],
     max_order: usize,
     smooth: bool,
     ref_len_method: RefLenMethod,
-) -> BleuScore {
-    let pair_count = min(references.len(), predictions.len());
-    if pair_count == 0 {
-        panic!("Pair statistics calculation got empty result");
+) -> Result<BleuScore, BleuError> {
+    if max_order == 0 {
+        return Err(BleuError::ZeroMaxOrder);
     }
-
-    let refs = &references[..pair_count];
-    let preds = &predictions[..pair_count];
+    if references.len() != predictions.len() {
+        return Err(BleuError::LengthMismatch {
+            references: references.len(),
+            predictions: predictions.len(),
+        });
+    }
+    if references.is_empty() {
+        return Err(BleuError::EmptyInput);
+    }
+    if let Some(index) = references.iter().position(Vec::is_empty) {
+        return Err(BleuError::EmptyReferences { index });
+    }
 
     let stat = if max_order <= FAST_MAX_ORDER {
         #[cfg(feature = "parallel")]
-        let fast = if pair_count >= PARALLEL_THRESHOLD {
-            let chunk_size = (pair_count / (rayon::current_num_threads() * 16)).clamp(32, 512);
-            refs.par_chunks(chunk_size)
-                .zip(preds.par_chunks(chunk_size))
+        let fast = if references.len() >= PARALLEL_THRESHOLD {
+            let chunk_size =
+                (references.len() / (rayon::current_num_threads() * 16)).clamp(32, 512);
+            references
+                .par_chunks(chunk_size)
+                .zip(predictions.par_chunks(chunk_size))
                 .map(|(rc, pc)| score_chunk_fast(rc, pc, max_order, ref_len_method))
                 .reduce(FastStat::default, FastStat::merge)
         } else {
-            score_chunk_fast(refs, preds, max_order, ref_len_method)
+            score_chunk_fast(references, predictions, max_order, ref_len_method)
         };
 
         #[cfg(not(feature = "parallel"))]
-        let fast = score_chunk_fast(refs, preds, max_order, ref_len_method);
+        let fast = score_chunk_fast(references, predictions, max_order, ref_len_method);
 
         Stat {
             translation_length: fast.translation_length,
@@ -639,18 +703,19 @@ pub fn compute_score(
         }
     } else {
         #[cfg(feature = "parallel")]
-        let general = if pair_count >= PARALLEL_THRESHOLD {
-            let chunk_size = (pair_count / (rayon::current_num_threads() * 8)).clamp(32, 256);
-            refs.par_chunks(chunk_size)
-                .zip(preds.par_chunks(chunk_size))
+        let general = if references.len() >= PARALLEL_THRESHOLD {
+            let chunk_size = (references.len() / (rayon::current_num_threads() * 8)).clamp(32, 256);
+            references
+                .par_chunks(chunk_size)
+                .zip(predictions.par_chunks(chunk_size))
                 .map(|(rc, pc)| score_chunk_general(rc, pc, max_order, ref_len_method))
                 .reduce(|| Stat::new(max_order), Stat::merge)
         } else {
-            score_chunk_general(refs, preds, max_order, ref_len_method)
+            score_chunk_general(references, predictions, max_order, ref_len_method)
         };
 
         #[cfg(not(feature = "parallel"))]
-        let general = score_chunk_general(refs, preds, max_order, ref_len_method);
+        let general = score_chunk_general(references, predictions, max_order, ref_len_method);
 
         general
     };
@@ -679,28 +744,154 @@ pub fn compute_score(
         geo_mean = p_log_sum.exp();
     }
 
-    let length_ratio: f64 = translation_length as f64 / reference_length as f64;
-    let mut brevity_penalty = 1.0;
-    if length_ratio <= 1.0 {
-        brevity_penalty = (1.0 - 1.0 / length_ratio).exp();
-    }
+    let (length_ratio, brevity_penalty) = if translation_length == 0 {
+        (0.0, 0.0)
+    } else if reference_length == 0 {
+        (f64::INFINITY, 1.0)
+    } else {
+        let ratio = translation_length as f64 / reference_length as f64;
+        let bp = if ratio <= 1.0 {
+            (1.0 - 1.0 / ratio).exp()
+        } else {
+            1.0
+        };
+        (ratio, bp)
+    };
     let bleu = geo_mean * brevity_penalty;
 
-    BleuScore {
+    Ok(BleuScore {
         bleu,
         precisions,
         brevity_penalty,
         length_ratio,
         translation_length,
         reference_length,
-    }
+    })
+}
+
+/// Compute the BLEU score with `Tokenizer13a` as default tokenizer.
+///
+/// Panics if inputs fail [`try_compute_score`] validation.
+pub fn compute_score(
+    references: &[Vec<String>],
+    predictions: &[String],
+    max_order: usize,
+    smooth: bool,
+    ref_len_method: RefLenMethod,
+) -> BleuScore {
+    try_compute_score(references, predictions, max_order, smooth, ref_len_method)
+        .unwrap_or_else(|err| panic!("{err}"))
 }
 
 #[cfg(test)]
 mod test {
     use crate::bleu::{
-        compute_score, score_pair_fast, score_pair_general, FastStat, RefLenMethod, Scratch, Stat,
+        compute_score, score_pair_fast, score_pair_general, try_compute_score, BleuError, FastStat,
+        RefLenMethod, Scratch, Stat,
     };
+
+    #[test]
+    fn test_try_compute_score_validation_and_zero_length() {
+        assert_eq!(
+            try_compute_score(&[], &[], 4, false, RefLenMethod::Shortest),
+            Err(BleuError::EmptyInput)
+        );
+        assert_eq!(
+            try_compute_score(
+                &[vec!["a".to_string()]],
+                &["a".to_string(), "b".to_string()],
+                4,
+                false,
+                RefLenMethod::Shortest,
+            ),
+            Err(BleuError::LengthMismatch {
+                references: 1,
+                predictions: 2,
+            })
+        );
+        assert_eq!(
+            try_compute_score(
+                &[vec![]],
+                &["a".to_string()],
+                4,
+                false,
+                RefLenMethod::Shortest
+            ),
+            Err(BleuError::EmptyReferences { index: 0 })
+        );
+        assert_eq!(
+            try_compute_score(
+                &[vec!["a".to_string()]],
+                &["a".to_string()],
+                0,
+                false,
+                RefLenMethod::Shortest,
+            ),
+            Err(BleuError::ZeroMaxOrder)
+        );
+
+        let empty_smooth = try_compute_score(
+            &[vec!["".to_string()]],
+            &["".to_string()],
+            4,
+            true,
+            RefLenMethod::Shortest,
+        )
+        .unwrap();
+        assert_eq!(empty_smooth.bleu, 0.0);
+        assert_eq!(empty_smooth.brevity_penalty, 0.0);
+        assert_eq!(empty_smooth.length_ratio, 0.0);
+        assert!(!empty_smooth.length_ratio.is_nan());
+
+        let empty_ref = try_compute_score(
+            &[vec!["".to_string()]],
+            &["hello".to_string()],
+            4,
+            false,
+            RefLenMethod::Shortest,
+        )
+        .unwrap();
+        assert_eq!(empty_ref.length_ratio, f64::INFINITY);
+        assert_eq!(empty_ref.brevity_penalty, 1.0);
+        assert_eq!(empty_ref.bleu, 0.0);
+
+        for err in [
+            BleuError::EmptyInput,
+            BleuError::LengthMismatch {
+                references: 1,
+                predictions: 2,
+            },
+            BleuError::EmptyReferences { index: 0 },
+            BleuError::ZeroMaxOrder,
+            BleuError::InvalidRefLenMethod("bad".to_string()),
+        ] {
+            assert!(!err.to_string().is_empty());
+        }
+
+        assert!(std::panic::catch_unwind(|| {
+            compute_score(&[], &[], 4, false, RefLenMethod::Shortest)
+        })
+        .is_err());
+
+        assert_eq!(
+            "shortest".parse::<RefLenMethod>(),
+            Ok(RefLenMethod::Shortest)
+        );
+        assert_eq!("hf".parse::<RefLenMethod>(), Ok(RefLenMethod::Shortest));
+        assert_eq!("closest".parse::<RefLenMethod>(), Ok(RefLenMethod::Closest));
+        assert_eq!(
+            "sacrebleu".parse::<RefLenMethod>(),
+            Ok(RefLenMethod::Closest)
+        );
+        assert_eq!(
+            "invalid".parse::<RefLenMethod>(),
+            Err(BleuError::InvalidRefLenMethod("invalid".to_string()))
+        );
+        assert_eq!(
+            "".parse::<RefLenMethod>(),
+            Err(BleuError::InvalidRefLenMethod(String::new()))
+        );
+    }
 
     #[test]
     fn test_bleu() {

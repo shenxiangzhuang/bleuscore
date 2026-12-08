@@ -1,3 +1,4 @@
+use bleuscore::RefLenMethod;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::*;
@@ -24,16 +25,6 @@ impl VecVecString {
     pub fn convert(self) -> Result<Vec<Vec<String>>, JsError> {
         serde_wasm_bindgen::from_value(self.into())
             .map_err(|_| JsError::new("TypeError: expected array of string arrays"))
-    }
-}
-
-fn parse_ref_len_method(value: &str) -> Result<bleuscore::bleu::RefLenMethod, JsError> {
-    match value {
-        "shortest" | "hf" => Ok(bleuscore::bleu::RefLenMethod::Shortest),
-        "closest" | "sacrebleu" => Ok(bleuscore::bleu::RefLenMethod::Closest),
-        other => Err(JsError::new(&format!(
-            "Unknown ref_len_method {other:?}. Valid values: \"shortest\", \"hf\", \"closest\", \"sacrebleu\"."
-        ))),
     }
 }
 
@@ -70,9 +61,12 @@ pub fn compute_score(
 ) -> Result<JsValue, JsError> {
     let references_vec = references_js_array.convert()?;
     let predictions_vec = predictions_js_array.convert()?;
-    let method = parse_ref_len_method(ref_len_method)?;
+    let method: RefLenMethod = ref_len_method
+        .parse()
+        .map_err(|err: bleuscore::BleuError| JsError::new(&err.to_string()))?;
     let score: BleuScore =
-        bleuscore::compute_score(&references_vec, &predictions_vec, max_order, smooth, method)
+        bleuscore::try_compute_score(&references_vec, &predictions_vec, max_order, smooth, method)
+            .map_err(|err| JsError::new(&err.to_string()))?
             .into();
     serde_wasm_bindgen::to_value(&score).map_err(|e| JsError::new(&e.to_string()))
 }
@@ -92,7 +86,7 @@ mod tests {
             predictions,
             max_order,
             smooth,
-            bleuscore::RefLenMethod::Shortest,
+            RefLenMethod::Shortest,
         )
         .into()
     }
@@ -132,27 +126,5 @@ mod tests {
         let preds = vec!["hello world".to_string(), "foo bar".to_string()];
         let score = compute_direct(&refs, &preds, 4, false);
         assert!(score.bleu >= 0.0 && score.bleu <= 1.0);
-    }
-
-    #[test]
-    fn test_parse_ref_len_method() {
-        assert!(matches!(
-            parse_ref_len_method("shortest"),
-            Ok(bleuscore::RefLenMethod::Shortest)
-        ));
-        assert!(matches!(
-            parse_ref_len_method("hf"),
-            Ok(bleuscore::RefLenMethod::Shortest)
-        ));
-        assert!(matches!(
-            parse_ref_len_method("closest"),
-            Ok(bleuscore::RefLenMethod::Closest)
-        ));
-        assert!(matches!(
-            parse_ref_len_method("sacrebleu"),
-            Ok(bleuscore::RefLenMethod::Closest)
-        ));
-        assert!(std::panic::catch_unwind(|| parse_ref_len_method("unknown")).is_err());
-        assert!(std::panic::catch_unwind(|| parse_ref_len_method("")).is_err());
     }
 }
