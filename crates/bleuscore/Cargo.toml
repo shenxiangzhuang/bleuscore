@@ -11,16 +11,13 @@ description.workspace = true
 readme.workspace = true
 publish = true
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-[lib]
-name = "bleuscore"
-crate-type = ["cdylib", "rlib"]
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
 
 [dependencies]
-cached.workspace = true
 regex.workspace = true
-lazy_static.workspace = true
-rayon.workspace = true
+rayon = { workspace = true, optional = true }
 ahash.workspace = true
 getrandom.workspace = true
 

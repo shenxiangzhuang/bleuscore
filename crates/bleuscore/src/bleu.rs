@@ -1,6 +1,7 @@
 use crate::ngram::get_token_ngram_counter;
 use crate::tokenizer::{Tokenizer, Tokenizer13a};
 use ahash::AHashMap;
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use std::cmp::{max, min};
 use std::ops::Add;
@@ -20,7 +21,7 @@ pub enum RefLenMethod {
 }
 
 /// The BLEU score data struct
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct BleuScore {
     pub bleu: f64,
     pub precisions: Vec<f64>,
@@ -65,59 +66,65 @@ pub fn compute_score(
 ) -> BleuScore {
     let tokenizer = Tokenizer13a::new();
 
-    // stat calculation
+    let compute_pair = |(references, translation): (&Vec<String>, &String)| {
+        let translation_tokens = tokenizer.tokenize(translation);
+        let references_tokens: Vec<Vec<String>> =
+            references.iter().map(|x| tokenizer.tokenize(x)).collect();
+
+        let ref_lens: Vec<usize> = references_tokens.iter().map(|x| x.len()).collect();
+        let translation_length = translation_tokens.len();
+        let reference_length = match ref_len_method {
+            RefLenMethod::Shortest => *ref_lens.iter().min().unwrap(),
+            RefLenMethod::Closest => closest_ref_len(translation_length, &ref_lens),
+        };
+
+        let mut possible_matches_by_order = vec![0; max_order];
+        for order in 1..=max_order {
+            let possible_matches = translation_tokens.len().saturating_sub(order - 1);
+            if possible_matches > 0 {
+                possible_matches_by_order[order - 1] += possible_matches
+            }
+        }
+
+        let translation_ngram_counts = get_token_ngram_counter(&translation_tokens, max_order);
+        let mut merged_ref_ngram_counts = AHashMap::new();
+        for reference_tokens in references_tokens.iter() {
+            let reference_ngram_counts = get_token_ngram_counter(reference_tokens, max_order);
+            for (key, value) in reference_ngram_counts {
+                merged_ref_ngram_counts
+                    .entry(key)
+                    .and_modify(|v| *v = max(*v, value))
+                    .or_insert(value);
+            }
+        }
+
+        let mut matches_by_order = vec![0; max_order];
+        for (k, v) in translation_ngram_counts {
+            if let Some(&ref_count) = merged_ref_ngram_counts.get(k) {
+                matches_by_order[k.len() - 1] += min(ref_count, v);
+            }
+        }
+        Stat(
+            translation_length,
+            reference_length,
+            possible_matches_by_order,
+            matches_by_order,
+        )
+    };
+
+    #[cfg(feature = "parallel")]
     let stat_result = references
-        .into_par_iter()
-        .zip(predictions.into_par_iter())
-        .map(|(references, translation)| {
-            let translation_tokens = tokenizer.tokenize(translation);
-            let references_tokens: Vec<Vec<String>> =
-                references.iter().map(|x| tokenizer.tokenize(x)).collect();
-
-            let ref_lens: Vec<usize> = references_tokens.iter().map(|x| x.len()).collect();
-            let translation_length = translation_tokens.len();
-            let reference_length = match ref_len_method {
-                RefLenMethod::Shortest => *ref_lens.iter().min().unwrap(),
-                RefLenMethod::Closest => closest_ref_len(translation_length, &ref_lens),
-            };
-
-            let mut possible_matches_by_order = vec![0; max_order];
-            for order in 1..=max_order {
-                let possible_matches = translation_tokens.len().saturating_sub(order - 1);
-                if possible_matches > 0 {
-                    possible_matches_by_order[order - 1] += possible_matches
-                }
-            }
-
-            let translation_ngram_counts = get_token_ngram_counter(&translation_tokens, max_order);
-            let mut merged_ref_ngram_counts = AHashMap::new();
-            for reference_tokens in references_tokens.iter() {
-                let reference_ngram_counts = get_token_ngram_counter(reference_tokens, max_order);
-                for (key, value) in reference_ngram_counts {
-                    merged_ref_ngram_counts
-                        .entry(key)
-                        .and_modify(|v| *v = max(*v, value))
-                        .or_insert(value);
-                }
-            }
-
-            // overlap count
-            let mut matches_by_order = vec![0; max_order];
-            for (k, v) in translation_ngram_counts {
-                if merged_ref_ngram_counts.contains_key(k) {
-                    matches_by_order[k.len() - 1] += min(merged_ref_ngram_counts[k], v);
-                } else {
-                    continue;
-                }
-            }
-            Stat(
-                translation_length,
-                reference_length,
-                possible_matches_by_order,
-                matches_by_order,
-            )
-        })
+        .par_iter()
+        .zip(predictions.par_iter())
+        .map(compute_pair)
         .reduce_with(agg_stat);
+
+    #[cfg(not(feature = "parallel"))]
+    let stat_result = references
+        .iter()
+        .zip(predictions.iter())
+        .map(compute_pair)
+        .reduce(agg_stat);
 
     let Stat(translation_length, reference_length, possible_matches_by_order, matches_by_order) =
         match stat_result {

@@ -1,32 +1,7 @@
 import { compute_score } from 'bleuscore-js';
 
-// Global variables
-let wasmLoaded = false;
 let predictionCounter = 0;
 
-// Helper function to show errors
-function showError(message) {
-    const errorDiv = document.getElementById('error');
-    const errorMessage = document.getElementById('error-message');
-    if (errorDiv && errorMessage) {
-        errorMessage.textContent = message;
-        errorDiv.style.display = 'block';
-    }
-    console.error(message);
-}
-
-// Initialize WebAssembly
-async function initWasm() {
-    try {
-        wasmLoaded = true;
-        console.log('✅ WebAssembly module loaded successfully');
-    } catch (error) {
-        console.error('❌ Failed to load WebAssembly module:', error);
-        showError('Failed to load WebAssembly module. Please refresh the page.');
-    }
-}
-
-// Main Application Class
 class BleuScoreApp {
     constructor() {
         this.refLenMethod = 'shortest';
@@ -34,6 +9,7 @@ class BleuScoreApp {
         this.setupEventListeners();
         this.updateRefLenMode(this.refLenMethod);
         this.addInitialPrediction();
+        window.app = this;
     }
 
     initializeElements() {
@@ -57,13 +33,12 @@ class BleuScoreApp {
     setupEventListeners() {
         this.calculateBtn.addEventListener('click', () => this.calculateScore());
         this.addPredictionBtn.addEventListener('click', () => this.addPrediction());
-        this.refLenModeButtons.forEach(button => {
+        this.refLenModeButtons.forEach((button) => {
             button.addEventListener('click', () => {
                 this.updateRefLenMode(button.dataset.refLenMethod);
             });
         });
-        
-        // Allow Ctrl+Enter to calculate
+
         document.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                 e.preventDefault();
@@ -76,7 +51,7 @@ class BleuScoreApp {
         this.refLenMethod = method === 'closest' ? 'closest' : 'shortest';
         document.body.dataset.refLenMethod = this.refLenMethod;
 
-        this.refLenModeButtons.forEach(button => {
+        this.refLenModeButtons.forEach((button) => {
             const isActive = button.dataset.refLenMethod === this.refLenMethod;
             button.classList.toggle('is-active', isActive);
             button.setAttribute('aria-pressed', String(isActive));
@@ -84,24 +59,17 @@ class BleuScoreApp {
     }
 
     addInitialPrediction() {
-        // Add example predictions with user's specific data
         this.addPrediction('hello there general kenobi', [
             'hello there general kenobi',
-            'hello there !'
+            'hello there !',
         ]);
-        this.addPrediction('foo bar foobar', [
-            'foo bar foobar'
-        ]);
+        this.addPrediction('foo bar foobar', ['foo bar foobar']);
     }
 
     addPrediction(predictionText = '', referenceTexts = []) {
         predictionCounter++;
         const predictionId = `prediction-${predictionCounter}`;
-
-        // If no references provided, add one empty reference
-        if (referenceTexts.length === 0) {
-            referenceTexts = [''];
-        }
+        const refs = referenceTexts.length === 0 ? [''] : referenceTexts;
 
         const predictionItem = document.createElement('div');
         predictionItem.className = 'prediction-card';
@@ -120,16 +88,11 @@ class BleuScoreApp {
                     </svg>
                 </button>
             </div>
-            
             <div class="space-y-3">
                 <div>
                     <label class="label">Translation Text</label>
-                    <textarea class="textarea" 
-                              rows="1"
-                              placeholder="Enter your machine translation prediction..."
-                              data-prediction-input>${predictionText}</textarea>
+                    <textarea class="textarea" rows="1" placeholder="Enter your machine translation prediction..." data-prediction-input></textarea>
                 </div>
-                
                 <div>
                     <div class="flex items-center justify-between mb-2">
                         <div class="reference-header">Reference Translations</div>
@@ -141,37 +104,28 @@ class BleuScoreApp {
                             Add Ref
                         </button>
                     </div>
-                    <div class="references-container space-y-1" data-prediction-id="${predictionId}">
-                        <!-- References will be added here -->
-                    </div>
+                    <div class="references-container space-y-1" data-prediction-id="${predictionId}"></div>
                 </div>
             </div>
         `;
 
+        predictionItem.querySelector('[data-prediction-input]').value = predictionText;
         this.predictionsContainer.appendChild(predictionItem);
-
-        // Add initial references
-        referenceTexts.forEach(text => {
-            this.addReference(predictionId, text);
-        });
-
-        // Expose app instance globally for onclick handlers
-        window.app = this;
+        refs.forEach((text) => this.addReference(predictionId, text));
     }
 
     addReference(predictionId, referenceText = '') {
-        const referencesContainer = document.querySelector(`[data-prediction-id="${predictionId}"]`);
+        const referencesContainer = document.querySelector(
+            `.references-container[data-prediction-id="${predictionId}"]`,
+        );
         if (!referencesContainer) return;
 
         const referenceItem = document.createElement('div');
         referenceItem.className = 'reference-item';
-
         referenceItem.innerHTML = `
             <div class="flex items-center gap-2 w-full">
                 <span class="badge badge-secondary">Ref</span>
-                <textarea class="textarea flex-1" 
-                          rows="1"
-                          placeholder="Enter reference translation...">${referenceText}</textarea>
+                <textarea class="textarea flex-1" rows="1" placeholder="Enter reference translation..."></textarea>
                 <button class="btn btn-destructive btn-sm" onclick="this.closest('.reference-item').remove()">
                     <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -181,6 +135,7 @@ class BleuScoreApp {
             </div>
         `;
 
+        referenceItem.querySelector('textarea').value = referenceText;
         referencesContainer.appendChild(referenceItem);
     }
 
@@ -213,11 +168,8 @@ class BleuScoreApp {
         this.errorDiv.style.display = 'none';
         this.defaultState.style.display = 'none';
         this.resultsDiv.style.display = 'block';
-        
-        // Display main score
         this.scoreSpan.textContent = score.toFixed(4);
-        
-        // Color code the score
+
         let scoreClass = 'score-poor';
         let meaning = 'Poor';
         if (score >= 0.8) {
@@ -230,27 +182,22 @@ class BleuScoreApp {
             scoreClass = 'score-fair';
             meaning = 'Fair';
         }
-        
+
         this.scoreSpan.className = scoreClass;
         this.scoreMeaning.textContent = meaning;
         this.scoreMeaning.className = scoreClass;
-        
-        // Display all BleuScore struct fields
+
         document.getElementById('bleu-detailed').textContent = score.toFixed(6);
         this.brevityPenaltySpan.textContent = brevityPenalty.toFixed(6);
         this.lengthRatioSpan.textContent = lengthRatio.toFixed(6);
         document.getElementById('translation-length').textContent = translationLength.toString();
         document.getElementById('reference-length').textContent = referenceLength.toString();
-        
-        // Display n-gram precisions
+
         this.ngramContainer.innerHTML = '';
         precisions.forEach((precision, i) => {
             const precisionDiv = document.createElement('div');
             precisionDiv.className = 'precision-item';
-            
-            const precisionValue = precision || 0;
-            const percentage = (precisionValue * 100).toFixed(1);
-            
+            const percentage = ((precision || 0) * 100).toFixed(1);
             precisionDiv.innerHTML = `
                 <div class="precision-label text-sm">${i + 1}-gram</div>
                 <div class="precision-bar flex-1">
@@ -258,7 +205,6 @@ class BleuScoreApp {
                 </div>
                 <div class="precision-value text-sm">${percentage}%</div>
             `;
-            
             this.ngramContainer.appendChild(precisionDiv);
         });
     }
@@ -269,23 +215,13 @@ class BleuScoreApp {
         const references = [];
 
         for (const item of predictionItems) {
-            // Get prediction text from textarea
-            const predictionTextarea = item.querySelector('[data-prediction-input]');
-            const predictionText = predictionTextarea.value.trim();
-            
-            if (!predictionText) {
-                continue; // Skip empty predictions
-            }
+            const predictionText = item.querySelector('[data-prediction-input]').value.trim();
+            if (!predictionText) continue;
 
-            // Get references for this prediction from textareas
-            const referenceTextareas = item.querySelectorAll('.reference-item textarea');
             const predictionReferences = [];
-            
-            for (const refTextarea of referenceTextareas) {
+            for (const refTextarea of item.querySelectorAll('.reference-item textarea')) {
                 const refText = refTextarea.value.trim();
-                if (refText) {
-                    predictionReferences.push(refText);
-                }
+                if (refText) predictionReferences.push(refText);
             }
 
             if (predictionReferences.length === 0) {
@@ -303,48 +239,22 @@ class BleuScoreApp {
         return { predictions, references };
     }
 
-    async calculateScore() {
-        console.log('🔥 Calculate button clicked');
-        
+    calculateScore() {
         try {
             this.showLoading();
-            
-            // Wait for WebAssembly to load
-            if (!wasmLoaded) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                if (!wasmLoaded) {
-                    throw new Error('WebAssembly module not loaded yet. Please wait a moment and try again.');
-                }
-            }
-            
             const { predictions, references } = this.extractData();
-            const maxOrder = parseInt(this.ngramSelect.value);
+            const maxOrder = parseInt(this.ngramSelect.value, 10);
             const smooth = this.smoothingCheckbox.checked;
-            
-            console.log('📊 Input data:', { predictions, references, maxOrder, smooth, refLenMethod: this.refLenMethod });
-            
-            // Data is already in the correct format for the WebAssembly function
-            const referencesArray = references;
-            const predictionsArray = predictions;
-            
-            console.log('🔧 Formatted data:', { referencesArray, predictionsArray, maxOrder, smooth, refLenMethod: this.refLenMethod });
-            
-            // Call the WebAssembly function
-            const result = compute_score(referencesArray, predictionsArray, maxOrder, smooth, this.refLenMethod);
-            
-            console.log('✅ BLEU calculation successful:', result);
-            
+            const result = compute_score(references, predictions, maxOrder, smooth, this.refLenMethod);
             this.showResults(
                 result.bleu,
                 result.brevity_penalty,
                 result.length_ratio,
                 result.precisions,
                 result.translation_length,
-                result.reference_length
+                result.reference_length,
             );
-            
         } catch (error) {
-            console.error('❌ Error calculating BLEU score:', error);
             this.showError(`Error: ${error.message}`);
         } finally {
             this.hideLoading();
@@ -353,11 +263,9 @@ class BleuScoreApp {
 }
 
 function startApp() {
-    initWasm();
     new BleuScoreApp();
 }
 
-// Wait for DOM to be ready, accounting for async WebAssembly module loading.
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', startApp);
 } else {
