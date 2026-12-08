@@ -151,10 +151,15 @@ code {
 
 .hero-dek {
     margin: 0 auto 20px;
-    max-width: 680px;
+    max-width: 720px;
     font-size: 1.05rem;
     color: var(--muted);
     line-height: 1.55;
+}
+
+.hero-dek strong {
+    color: var(--ink);
+    font-weight: 600;
 }
 
 .hero-links {
