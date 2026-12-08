@@ -18,10 +18,10 @@
                 <span class="version-pill">Rust · Python · WASM</span>
             </a>
             <nav class="site-nav" aria-label="Primary">
-                <a href="#demo">Demo</a>
-                <a href="#optimizations">Optimizations</a>
                 <a href="#benchmarks">Benchmarks</a>
                 <a href="#usage">Usage</a>
+                <a href="#demo">Demo</a>
+                <a href="#optimizations">Optimizations</a>
                 <span class="nav-sep">·</span>
                 <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">GitHub</a>
             </nav>
@@ -54,8 +54,137 @@
                 </div>
             </section>
 
-            <!-- Live Interactive WASM Demo -->
-            <section id="demo" style="margin-top: 12px;">
+            <!-- Benchmarks right up front (Astral ty style) -->
+            <section id="benchmarks" style="margin-top: 12px;">
+                <div class="widget-wrap">
+                    <figure class="bench-figure">
+                        <img id="bench-img" src="./bench.png" alt="BLEU computation performance on real WMT corpus (1K to 1M pairs)">
+                        <figcaption>
+                            Mean compute time (log scale, lower is better) on 1K–1M real WMT17–WMT22 sentence pairs (<a href="https://huggingface.co/datasets/RicardoRei/wmt-da-human-evaluation" target="_blank" rel="noopener"><code>RicardoRei/wmt-da-human-evaluation</code></a>, 842,752 unique predictions at <code>N = 1M</code>, Apple M4 Pro 14 cores). Click chart to enlarge.
+                        </figcaption>
+                    </figure>
+                </div>
+            </section>
+        </div>
+
+        <div class="wrap" style="margin-top: 20px;">
+            <div class="table-wrap" style="margin-top: 0;">
+                <table class="metric-table">
+                    <thead>
+                        <tr>
+                            <th>Corpus Size (N)</th>
+                            <th>bleuscore</th>
+                            <th>sacrebleu</th>
+                            <th>HF evaluate</th>
+                            <th>vs SacreBLEU</th>
+                            <th>vs HF</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>1,000</strong></td>
+                            <td class="col-ours">0.59 ms</td>
+                            <td class="col-base">38.04 ms</td>
+                            <td class="col-base">68.44 ms</td>
+                            <td class="col-ours">64.2×</td>
+                            <td class="col-ours">115.5×</td>
+                        </tr>
+                        <tr>
+                            <td><strong>10,000</strong></td>
+                            <td class="col-ours">4.78 ms</td>
+                            <td class="col-base">368.58 ms</td>
+                            <td class="col-base">507.23 ms</td>
+                            <td class="col-ours">77.1×</td>
+                            <td class="col-ours">106.1×</td>
+                        </tr>
+                        <tr>
+                            <td><strong>100,000</strong></td>
+                            <td class="col-ours">39.32 ms</td>
+                            <td class="col-base">3.822 s</td>
+                            <td class="col-base">4.987 s</td>
+                            <td class="col-ours">97.2×</td>
+                            <td class="col-ours">126.8×</td>
+                        </tr>
+                        <tr>
+                            <td><strong>1,000,000</strong></td>
+                            <td class="col-ours">417.19 ms</td>
+                            <td class="col-base">57.207 s</td>
+                            <td class="col-base">59.242 s</td>
+                            <td class="col-ours">137.1×</td>
+                            <td class="col-ours">142.0×</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Drop-in Usage right after Benchmarks -->
+        <section id="usage">
+            <div class="wrap">
+                <div class="section-head">
+                    <h2>Drop-in usage</h2>
+                    <p class="section-lede">
+                        Identical interface to Hugging&nbsp;Face <code>evaluate</code>, with native packages for Python, Rust, and WebAssembly.
+                    </p>
+                </div>
+
+                <div class="code-card">
+                    <div class="code-tabs">
+                        <div class="tab-group" role="tablist">
+                            <button type="button" class="tab-btn is-active" data-lang="python" role="tab" aria-selected="true">Python</button>
+                            <button type="button" class="tab-btn" data-lang="rust" role="tab" aria-selected="false">Rust</button>
+                            <button type="button" class="tab-btn" data-lang="js" role="tab" aria-selected="false">JavaScript (WASM)</button>
+                        </div>
+                        <button type="button" id="copy-code-btn" class="text-btn">Copy</button>
+                    </div>
+
+                    <pre class="code-block" data-code="python"><span class="tok-cmt"># Install</span>
+<span class="tok-cmd">pip</span> install bleuscore
+
+<span class="tok-kw">import</span> bleuscore
+
+res = bleuscore.<span class="tok-fn">compute</span>(
+    predictions=[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"foo bar foobar"</span>],
+    references=[[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"hello there !"</span>], [<span class="tok-str">"foo bar foobar"</span>]],
+    ref_len_method=<span class="tok-str">"shortest"</span>,  <span class="tok-cmt"># or "closest" / "sacrebleu"</span>
+)</pre>
+
+                    <pre class="code-block" data-code="rust" hidden><span class="tok-cmt">// Install</span>
+<span class="tok-cmd">cargo</span> add bleuscore
+
+<span class="tok-kw">use</span> bleuscore::{try_compute_score, <span class="tok-type">RefLenMethod</span>};
+
+<span class="tok-kw">let</span> refs = <span class="tok-fn">vec!</span>[<span class="tok-fn">vec!</span>[<span class="tok-str">"Hello, World!"</span>.<span class="tok-fn">to_string</span>()]];
+<span class="tok-kw">let</span> preds = <span class="tok-fn">vec!</span>[<span class="tok-str">"Yellow, World!"</span>.<span class="tok-fn">to_string</span>()];
+<span class="tok-kw">let</span> score = <span class="tok-fn">try_compute_score</span>(&amp;refs, &amp;preds, <span class="tok-num">4</span>, <span class="tok-kw">true</span>, <span class="tok-type">RefLenMethod</span>::Shortest)?;</pre>
+
+                    <pre class="code-block" data-code="js" hidden><span class="tok-cmt">// Install</span>
+<span class="tok-cmd">npm</span> install bleuscore-js
+
+<span class="tok-kw">import</span> init, { compute_score } <span class="tok-kw">from</span> <span class="tok-str">"bleuscore-js"</span>;
+
+<span class="tok-kw">await</span> <span class="tok-fn">init</span>();
+<span class="tok-kw">const</span> res = <span class="tok-fn">compute_score</span>(
+    [[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"hello there !"</span>]],
+    [<span class="tok-str">"hello there general kenobi"</span>],
+    <span class="tok-num">4</span>, <span class="tok-kw">false</span>, <span class="tok-str">"shortest"</span>
+);</pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- Live Interactive WASM Demo -->
+        <section id="demo">
+            <div class="wrap">
+                <div class="section-head">
+                    <h2>Live WebAssembly demo</h2>
+                    <p class="section-lede">
+                        Runs the exact Rust engine compiled to WebAssembly (128&nbsp;KB) locally in your browser — edit any sentence or switch presets to recompute live.
+                    </p>
+                </div>
+            </div>
+
+            <div class="wide">
                 <div class="widget-wrap">
                     <div class="demo-toolbar">
                         <div class="control-group">
@@ -103,9 +232,6 @@
                                 <button type="button" id="add-pair-btn" class="text-btn">+ Add pair</button>
                             </div>
                             <div id="pairs-list" class="pairs-list"></div>
-                            <p class="demo-footnote">
-                                Runs the exact Rust engine compiled to WebAssembly locally in your browser — updates live as you edit.
-                            </p>
                         </div>
 
                         <div class="output-panel">
@@ -147,8 +273,8 @@
                         </div>
                     </div>
                 </div>
-            </section>
-        </div>
+            </div>
+        </section>
 
         <!-- Core Optimizations -->
         <section id="optimizations">
@@ -267,133 +393,6 @@
                         Earlier versions wrapped tokenization in two global <code>Mutex</code>-locked LRU caches (<code>#[cached]</code>). On repeated toy benchmarks this masked regex cost, but on real corpora with unique sentences every worker thread contended on the same mutexes and cloned <code>Vec&lt;String&gt;</code> on misses, capping 14 cores to ~40&nbsp;MB/s. Removing global state and replacing regex with the fused SWAR + bitset engine pushed throughput to ~4.9&nbsp;GB/s.
                     </p>
                 </details>
-            </div>
-        </section>
-
-        <!-- Benchmarks -->
-        <section id="benchmarks">
-            <div class="wrap">
-                <div class="section-head">
-                    <h2>Real WMT corpus benchmarks</h2>
-                    <p class="section-lede">
-                        Measured in-process on <a href="https://huggingface.co/datasets/RicardoRei/wmt-da-human-evaluation" target="_blank" rel="noopener"><code>RicardoRei/wmt-da-human-evaluation</code></a> (real WMT17–WMT22 machine-translation outputs vs. human references; 842,752 unique predictions at <code>N = 1M</code>, Apple M4 Pro 14 cores, Python 3.12). Numerical parity is verified before every timed run (max diff <code>5.6e-17</code> vs. HF, <code>1.1e-16</code> vs. SacreBLEU).
-                    </p>
-                </div>
-
-                <div class="table-wrap">
-                    <table class="metric-table">
-                        <thead>
-                            <tr>
-                                <th>Corpus Size (N)</th>
-                                <th>bleuscore</th>
-                                <th>sacrebleu</th>
-                                <th>HF evaluate</th>
-                                <th>vs SacreBLEU</th>
-                                <th>vs HF</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><strong>1,000</strong></td>
-                                <td class="col-ours">0.59 ms</td>
-                                <td class="col-base">38.04 ms</td>
-                                <td class="col-base">68.44 ms</td>
-                                <td class="col-ours">64.2×</td>
-                                <td class="col-ours">115.5×</td>
-                            </tr>
-                            <tr>
-                                <td><strong>10,000</strong></td>
-                                <td class="col-ours">4.78 ms</td>
-                                <td class="col-base">368.58 ms</td>
-                                <td class="col-base">507.23 ms</td>
-                                <td class="col-ours">77.1×</td>
-                                <td class="col-ours">106.1×</td>
-                            </tr>
-                            <tr>
-                                <td><strong>100,000</strong></td>
-                                <td class="col-ours">39.32 ms</td>
-                                <td class="col-base">3.822 s</td>
-                                <td class="col-base">4.987 s</td>
-                                <td class="col-ours">97.2×</td>
-                                <td class="col-ours">126.8×</td>
-                            </tr>
-                            <tr>
-                                <td><strong>1,000,000</strong></td>
-                                <td class="col-ours">417.19 ms</td>
-                                <td class="col-base">57.207 s</td>
-                                <td class="col-base">59.242 s</td>
-                                <td class="col-ours">137.1×</td>
-                                <td class="col-ours">142.0×</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="wide">
-                <div class="widget-wrap">
-                    <figure class="bench-figure">
-                        <img id="bench-img" src="./bench.png" alt="BLEU computation performance on real WMT corpus (1K to 1M pairs)" loading="lazy">
-                        <figcaption>
-                            Mean compute time (log scale, lower is better) across 1K–1M real WMT sentence pairs. Click image to enlarge.
-                        </figcaption>
-                    </figure>
-                </div>
-            </div>
-        </section>
-
-        <!-- Drop-in Usage -->
-        <section id="usage">
-            <div class="wrap">
-                <div class="section-head">
-                    <h2>Drop-in usage</h2>
-                    <p class="section-lede">
-                        Identical interface to Hugging&nbsp;Face <code>evaluate</code>, with native packages for Python, Rust, and WebAssembly.
-                    </p>
-                </div>
-
-                <div class="code-card">
-                    <div class="code-tabs">
-                        <div class="tab-group" role="tablist">
-                            <button type="button" class="tab-btn is-active" data-lang="python" role="tab" aria-selected="true">Python</button>
-                            <button type="button" class="tab-btn" data-lang="rust" role="tab" aria-selected="false">Rust</button>
-                            <button type="button" class="tab-btn" data-lang="js" role="tab" aria-selected="false">JavaScript (WASM)</button>
-                        </div>
-                        <button type="button" id="copy-code-btn" class="text-btn">Copy</button>
-                    </div>
-
-                    <pre class="code-block" data-code="python"><span class="tok-cmt"># Install</span>
-<span class="tok-cmd">pip</span> install bleuscore
-
-<span class="tok-kw">import</span> bleuscore
-
-res = bleuscore.<span class="tok-fn">compute</span>(
-    predictions=[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"foo bar foobar"</span>],
-    references=[[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"hello there !"</span>], [<span class="tok-str">"foo bar foobar"</span>]],
-    ref_len_method=<span class="tok-str">"shortest"</span>,  <span class="tok-cmt"># or "closest" / "sacrebleu"</span>
-)</pre>
-
-                    <pre class="code-block" data-code="rust" hidden><span class="tok-cmt">// Install</span>
-<span class="tok-cmd">cargo</span> add bleuscore
-
-<span class="tok-kw">use</span> bleuscore::{try_compute_score, <span class="tok-type">RefLenMethod</span>};
-
-<span class="tok-kw">let</span> refs = <span class="tok-fn">vec!</span>[<span class="tok-fn">vec!</span>[<span class="tok-str">"Hello, World!"</span>.<span class="tok-fn">to_string</span>()]];
-<span class="tok-kw">let</span> preds = <span class="tok-fn">vec!</span>[<span class="tok-str">"Yellow, World!"</span>.<span class="tok-fn">to_string</span>()];
-<span class="tok-kw">let</span> score = <span class="tok-fn">try_compute_score</span>(&amp;refs, &amp;preds, <span class="tok-num">4</span>, <span class="tok-kw">true</span>, <span class="tok-type">RefLenMethod</span>::Shortest)?;</pre>
-
-                    <pre class="code-block" data-code="js" hidden><span class="tok-cmt">// Install</span>
-<span class="tok-cmd">npm</span> install bleuscore-js
-
-<span class="tok-kw">import</span> init, { compute_score } <span class="tok-kw">from</span> <span class="tok-str">"bleuscore-js"</span>;
-
-<span class="tok-kw">await</span> <span class="tok-fn">init</span>();
-<span class="tok-kw">const</span> res = <span class="tok-fn">compute_score</span>(
-    [[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"hello there !"</span>]],
-    [<span class="tok-str">"hello there general kenobi"</span>],
-    <span class="tok-num">4</span>, <span class="tok-kw">false</span>, <span class="tok-str">"shortest"</span>
-);</pre>
-                </div>
             </div>
         </section>
     </main>
