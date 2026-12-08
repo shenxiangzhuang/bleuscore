@@ -24,9 +24,6 @@
                 <a href="#usage">Usage</a>
                 <span class="nav-sep">·</span>
                 <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">GitHub</a>
-                <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener">PyPI</a>
-                <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener">crates.io</a>
-                <a href="https://docs.rs/bleuscore" target="_blank" rel="noopener">Docs</a>
             </nav>
         </div>
     </header>
@@ -41,13 +38,13 @@
                 <div class="hero-links">
                     <a class="primary-link" href="#demo">Try live in your browser ↓</a>
                     <span class="nav-sep">·</span>
-                    <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">Code</a>
-                    <span class="nav-sep">·</span>
                     <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener">PyPI</a>
                     <span class="nav-sep">·</span>
                     <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener">crates.io</a>
                     <span class="nav-sep">·</span>
                     <a href="https://www.npmjs.com/package/bleuscore-js" target="_blank" rel="noopener">npm</a>
+                    <span class="nav-sep">·</span>
+                    <a href="https://docs.rs/bleuscore" target="_blank" rel="noopener">Docs</a>
                 </div>
                 <div class="hero-pills">
                     <span class="pill"><strong>142×</strong> vs HF evaluate</span>
@@ -365,33 +362,36 @@
                         <button type="button" id="copy-code-btn" class="text-btn">Copy</button>
                     </div>
 
-                    <pre class="code-block" data-code="python">pip install bleuscore
+                    <pre class="code-block" data-code="python"><span class="tok-cmt"># Install</span>
+<span class="tok-cmd">pip</span> install bleuscore
 
-import bleuscore
+<span class="tok-kw">import</span> bleuscore
 
-res = bleuscore.compute(
-    predictions=["hello there general kenobi", "foo bar foobar"],
-    references=[["hello there general kenobi", "hello there !"], ["foo bar foobar"]],
-    ref_len_method="shortest",  # or "closest" / "sacrebleu"
+res = bleuscore.<span class="tok-fn">compute</span>(
+    predictions=[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"foo bar foobar"</span>],
+    references=[[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"hello there !"</span>], [<span class="tok-str">"foo bar foobar"</span>]],
+    ref_len_method=<span class="tok-str">"shortest"</span>,  <span class="tok-cmt"># or "closest" / "sacrebleu"</span>
 )</pre>
 
-                    <pre class="code-block" data-code="rust" hidden>cargo add bleuscore
+                    <pre class="code-block" data-code="rust" hidden><span class="tok-cmt">// Install</span>
+<span class="tok-cmd">cargo</span> add bleuscore
 
-use bleuscore::{try_compute_score, RefLenMethod};
+<span class="tok-kw">use</span> bleuscore::{try_compute_score, <span class="tok-type">RefLenMethod</span>};
 
-let refs = vec![vec!["Hello, World!".to_string()]];
-let preds = vec!["Yellow, World!".to_string()];
-let score = try_compute_score(&amp;refs, &amp;preds, 4, true, RefLenMethod::Shortest)?;</pre>
+<span class="tok-kw">let</span> refs = <span class="tok-fn">vec!</span>[<span class="tok-fn">vec!</span>[<span class="tok-str">"Hello, World!"</span>.<span class="tok-fn">to_string</span>()]];
+<span class="tok-kw">let</span> preds = <span class="tok-fn">vec!</span>[<span class="tok-str">"Yellow, World!"</span>.<span class="tok-fn">to_string</span>()];
+<span class="tok-kw">let</span> score = <span class="tok-fn">try_compute_score</span>(&amp;refs, &amp;preds, <span class="tok-num">4</span>, <span class="tok-kw">true</span>, <span class="tok-type">RefLenMethod</span>::Shortest)?;</pre>
 
-                    <pre class="code-block" data-code="js" hidden>npm install bleuscore-js
+                    <pre class="code-block" data-code="js" hidden><span class="tok-cmt">// Install</span>
+<span class="tok-cmd">npm</span> install bleuscore-js
 
-import init, { compute_score } from "bleuscore-js";
+<span class="tok-kw">import</span> init, { compute_score } <span class="tok-kw">from</span> <span class="tok-str">"bleuscore-js"</span>;
 
-await init();
-const res = compute_score(
-    [["hello there general kenobi", "hello there !"]],
-    ["hello there general kenobi"],
-    4, false, "shortest"
+<span class="tok-kw">await</span> <span class="tok-fn">init</span>();
+<span class="tok-kw">const</span> res = <span class="tok-fn">compute_score</span>(
+    [[<span class="tok-str">"hello there general kenobi"</span>, <span class="tok-str">"hello there !"</span>]],
+    [<span class="tok-str">"hello there general kenobi"</span>],
+    <span class="tok-num">4</span>, <span class="tok-kw">false</span>, <span class="tok-str">"shortest"</span>
 );</pre>
                 </div>
             </div>
@@ -401,12 +401,6 @@ const res = compute_score(
     <footer class="site-footer">
         <div class="wrap footer-inner">
             <span>MIT License · Built with Rust &amp; WebAssembly</span>
-            <span>
-                <a href="https://github.com/shenxiangzhuang/bleuscore" target="_blank" rel="noopener">GitHub</a> ·
-                <a href="https://pypi.org/project/bleuscore/" target="_blank" rel="noopener">PyPI</a> ·
-                <a href="https://crates.io/crates/bleuscore" target="_blank" rel="noopener">crates.io</a> ·
-                <a href="https://docs.rs/bleuscore" target="_blank" rel="noopener">Docs</a>
-            </span>
         </div>
     </footer>
 
