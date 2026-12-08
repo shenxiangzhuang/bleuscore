@@ -821,6 +821,37 @@ pre.code-block[hidden] {
     display: none;
 }
 
+.tok-kw {
+    color: #cf222e;
+    font-weight: 500;
+}
+
+.tok-fn {
+    color: #6639ba;
+}
+
+.tok-type {
+    color: #953800;
+}
+
+.tok-str {
+    color: #0a3069;
+}
+
+.tok-num {
+    color: #0550ae;
+}
+
+.tok-cmd {
+    color: var(--blue);
+    font-weight: 600;
+}
+
+.tok-cmt {
+    color: #6e7781;
+    font-style: italic;
+}
+
 /* Footer */
 .site-footer {
     margin-top: 64px;
