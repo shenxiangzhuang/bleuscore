@@ -1,4 +1,7 @@
-use crate::tokenizer::{for_each_token_13a_normalized, normalize_13a_slow, try_for_each_token_13a};
+use crate::tokenizer::{
+    for_each_token_13a_normalized, normalize_13a_slow, try_for_each_token_13a,
+    try_for_each_token_13a_while,
+};
 use ahash::AHashMap;
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
@@ -14,6 +17,9 @@ const FAST_MAX_ORDER: usize = 4;
 const FAST_MAX_TOKENS: usize = 64;
 const NONE_POS: u8 = u8::MAX;
 
+/// Maximum supported n-gram order for BLEU computation.
+pub const MAX_ORDER: usize = 1024;
+
 /// Errors returned when BLEU input invariants are violated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BleuError {
@@ -26,6 +32,10 @@ pub enum BleuError {
         index: usize,
     },
     ZeroMaxOrder,
+    MaxOrderTooLarge {
+        max_order: usize,
+        max_supported: usize,
+    },
     InvalidRefLenMethod(String),
 }
 
@@ -44,6 +54,13 @@ impl fmt::Display for BleuError {
                 write!(f, "references[{index}] must contain at least one reference")
             }
             Self::ZeroMaxOrder => write!(f, "max_order must be >= 1"),
+            Self::MaxOrderTooLarge {
+                max_order,
+                max_supported,
+            } => write!(
+                f,
+                "max_order ({max_order}) exceeds maximum supported order ({max_supported})"
+            ),
             Self::InvalidRefLenMethod(other) => write!(
                 f,
                 "Unknown ref_len_method {other:?}. Valid values: \"shortest\", \"hf\", \"closest\", \"sacrebleu\"."
@@ -368,19 +385,13 @@ fn score_pair_fast(
     let gen = scratch.next_gen();
     let mut hyp_len = 0usize;
     let mut num_unique = 0usize;
-    let mut overflow = false;
 
-    let hyp_ok = try_for_each_token_13a(translation, |tok| {
-        if overflow {
-            return;
-        }
+    let hyp_ok = try_for_each_token_13a_while(translation, |tok| {
         if hyp_len >= FAST_MAX_TOKENS {
-            overflow = true;
-            return;
+            return false;
         }
         let Some((id, is_new)) = scratch.intern_token(tok.as_bytes(), gen, &mut num_unique) else {
-            overflow = true;
-            return;
+            return false;
         };
         let pos = hyp_len as u8;
         scratch.hyp_ids[hyp_len] = id;
@@ -391,8 +402,9 @@ fn score_pair_fast(
         };
         scratch.head[id as usize] = pos;
         hyp_len += 1;
+        true
     });
-    if overflow || !hyp_ok {
+    if !hyp_ok {
         return false;
     }
 
@@ -572,7 +584,8 @@ fn score_pair_general(
         return;
     }
 
-    let mut merged_ref: AHashMap<Vec<u32>, usize> = AHashMap::new();
+    let mut merged_ref: AHashMap<&[u32], usize> = AHashMap::new();
+    let mut ref_counts: AHashMap<&[u32], usize> = AHashMap::new();
     let mut best_ref_len = usize::MAX;
     for reference in references {
         ref_ids.clear();
@@ -587,19 +600,19 @@ fn score_pair_general(
         }
         update_ref_len(ref_len_method, hyp_len, &mut best_ref_len, ref_ids.len());
 
+        ref_counts.clear();
         let ref_max = min(effective_max, ref_ids.len());
-        let mut ref_counts: AHashMap<&[u32], usize> = AHashMap::new();
         for order in 1..=ref_max {
             for start in 0..=ref_ids.len() - order {
                 let slice = &ref_ids[start..start + order];
-                if hyp_ngrams.contains_key(slice) {
-                    *ref_counts.entry(slice).or_insert(0) += 1;
+                if let Some((&hyp_key, _)) = hyp_ngrams.get_key_value(slice) {
+                    *ref_counts.entry(hyp_key).or_insert(0) += 1;
                 }
             }
         }
-        for (k, v) in ref_counts {
+        for (k, v) in ref_counts.drain() {
             merged_ref
-                .entry(k.to_vec())
+                .entry(k)
                 .and_modify(|cur| *cur = max(*cur, v))
                 .or_insert(v);
         }
@@ -644,14 +657,14 @@ fn score_chunk_general(
     max_order: usize,
     ref_len_method: RefLenMethod,
 ) -> Stat {
+    let mut stat = Stat::new(max_order);
     SCRATCH.with(|cell| {
         let mut scratch = cell.borrow_mut();
-        let mut stat = Stat::new(max_order);
         for (r, p) in refs.iter().zip(preds.iter()) {
             score_pair_general(&mut scratch, r, p, max_order, ref_len_method, &mut stat);
         }
-        stat
-    })
+    });
+    stat
 }
 
 /// Compute the BLEU score with `Tokenizer13a`, returning `Err(BleuError)` on invalid inputs.
@@ -664,6 +677,12 @@ pub fn try_compute_score(
 ) -> Result<BleuScore, BleuError> {
     if max_order == 0 {
         return Err(BleuError::ZeroMaxOrder);
+    }
+    if max_order > MAX_ORDER {
+        return Err(BleuError::MaxOrderTooLarge {
+            max_order,
+            max_supported: MAX_ORDER,
+        });
     }
     if references.len() != predictions.len() {
         return Err(BleuError::LengthMismatch {
@@ -787,7 +806,7 @@ pub fn compute_score(
 mod test {
     use crate::bleu::{
         compute_score, score_pair_fast, score_pair_general, try_compute_score, BleuError, FastStat,
-        RefLenMethod, Scratch, Stat,
+        RefLenMethod, Scratch, Stat, MAX_ORDER,
     };
 
     #[test]
@@ -829,6 +848,42 @@ mod test {
             ),
             Err(BleuError::ZeroMaxOrder)
         );
+        assert_eq!(
+            try_compute_score(
+                &[vec!["a".to_string()]],
+                &["a".to_string()],
+                MAX_ORDER + 1,
+                false,
+                RefLenMethod::Shortest,
+            ),
+            Err(BleuError::MaxOrderTooLarge {
+                max_order: MAX_ORDER + 1,
+                max_supported: MAX_ORDER,
+            })
+        );
+        assert_eq!(
+            try_compute_score(
+                &[vec!["a".to_string()]],
+                &["a".to_string()],
+                usize::MAX,
+                false,
+                RefLenMethod::Shortest,
+            ),
+            Err(BleuError::MaxOrderTooLarge {
+                max_order: usize::MAX,
+                max_supported: MAX_ORDER,
+            })
+        );
+        let max_ok = try_compute_score(
+            &[vec!["a".to_string()]],
+            &["a".to_string()],
+            MAX_ORDER,
+            false,
+            RefLenMethod::Shortest,
+        )
+        .unwrap();
+        assert_eq!(max_ok.precisions.len(), MAX_ORDER);
+        assert_eq!(max_ok.precisions[0], 1.0);
 
         let empty_smooth = try_compute_score(
             &[vec!["".to_string()]],
@@ -863,6 +918,10 @@ mod test {
             },
             BleuError::EmptyReferences { index: 0 },
             BleuError::ZeroMaxOrder,
+            BleuError::MaxOrderTooLarge {
+                max_order: MAX_ORDER + 1,
+                max_supported: MAX_ORDER,
+            },
             BleuError::InvalidRefLenMethod("bad".to_string()),
         ] {
             assert!(!err.to_string().is_empty());
@@ -1019,5 +1078,65 @@ mod test {
             );
             assert_eq!(&fast.matches[..max_order], &general.matches_by_order[..]);
         }
+    }
+
+    #[test]
+    fn test_bleu_python_whitespace_separators() {
+        for sep in ['\u{001C}', '\u{001D}', '\u{001E}', '\u{001F}'] {
+            let hyp = format!("a{sep}b");
+            let res = compute_score(
+                &[vec!["a b".to_string()]],
+                &[hyp],
+                1,
+                false,
+                RefLenMethod::Shortest,
+            );
+            assert!((res.bleu - 1.0).abs() < 1e-12, "failed for {sep:?}");
+            assert_eq!(res.translation_length, 2);
+            assert_eq!(res.reference_length, 2);
+        }
+    }
+
+    #[test]
+    fn test_score_pair_fast_overflow_fallback() {
+        let long_hyp = (0..100)
+            .map(|i| format!("w{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let refs = vec![long_hyp.clone(), "w0 w1".to_string()];
+
+        let mut scratch = Scratch::new();
+        let mut fast = FastStat::default();
+        assert!(!score_pair_fast(
+            &mut scratch,
+            &refs,
+            &long_hyp,
+            4,
+            RefLenMethod::Shortest,
+            &mut fast
+        ));
+
+        let res = compute_score(&[refs], &[long_hyp], 4, false, RefLenMethod::Closest);
+        assert!((res.bleu - 1.0).abs() < 1e-12);
+        assert_eq!(res.translation_length, 100);
+        assert_eq!(res.reference_length, 100);
+
+        let huge_tok = "a".repeat(u16::MAX as usize + 1);
+        assert!(!score_pair_fast(
+            &mut scratch,
+            std::slice::from_ref(&huge_tok),
+            &huge_tok,
+            1,
+            RefLenMethod::Shortest,
+            &mut fast
+        ));
+        let res_huge = compute_score(
+            &[vec![huge_tok.clone()]],
+            &[huge_tok],
+            1,
+            false,
+            RefLenMethod::Shortest,
+        );
+        assert!((res_huge.bleu - 1.0).abs() < 1e-12);
     }
 }

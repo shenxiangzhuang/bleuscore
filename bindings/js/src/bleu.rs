@@ -51,16 +51,35 @@ impl From<bleuscore::BleuScore> for BleuScore {
     }
 }
 
+fn parse_max_order(max_order: f64) -> Result<usize, String> {
+    let max_supported = bleuscore::bleu::MAX_ORDER;
+    if !max_order.is_finite() || max_order.fract() != 0.0 {
+        return Err(format!(
+            "max_order must be a finite integer between 1 and {max_supported}, got {max_order}"
+        ));
+    }
+    if max_order < 1.0 {
+        return Err(bleuscore::BleuError::ZeroMaxOrder.to_string());
+    }
+    if max_order > max_supported as f64 {
+        return Err(format!(
+            "max_order ({max_order}) exceeds maximum supported order ({max_supported})"
+        ));
+    }
+    Ok(max_order as usize)
+}
+
 #[wasm_bindgen(unchecked_return_type = "BleuScore")]
 pub fn compute_score(
     references_js_array: VecVecString,
     predictions_js_array: VecString,
-    max_order: usize,
+    max_order: f64,
     smooth: bool,
     ref_len_method: &str,
 ) -> Result<JsValue, JsError> {
     let references_vec = references_js_array.convert()?;
     let predictions_vec = predictions_js_array.convert()?;
+    let max_order = parse_max_order(max_order).map_err(|msg| JsError::new(&msg))?;
     let method: RefLenMethod = ref_len_method
         .parse()
         .map_err(|err: bleuscore::BleuError| JsError::new(&err.to_string()))?;
@@ -107,8 +126,35 @@ mod tests {
 
     #[test]
     fn test_binding_interface_signature() {
-        let _: fn(VecVecString, VecString, usize, bool, &str) -> Result<JsValue, JsError> =
+        let _: fn(VecVecString, VecString, f64, bool, &str) -> Result<JsValue, JsError> =
             compute_score;
+    }
+
+    #[test]
+    fn test_parse_max_order_validation() {
+        let max_supported = bleuscore::bleu::MAX_ORDER;
+        assert_eq!(parse_max_order(1.0), Ok(1));
+        assert_eq!(parse_max_order(4.0), Ok(4));
+        assert_eq!(parse_max_order(max_supported as f64), Ok(max_supported));
+
+        for invalid in [
+            -1.0,
+            -0.0,
+            0.0,
+            1.9,
+            -1.5,
+            4_294_967_295.0,
+            4_294_967_297.0,
+            (max_supported + 1) as f64,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert!(
+                parse_max_order(invalid).is_err(),
+                "expected error for max_order={invalid}"
+            );
+        }
     }
 
     #[test]
