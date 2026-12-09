@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_ORDER"],"enum":["BleuError","RefLenMethod"],"fn":["compute_score","try_compute_score"],"struct":["BleuScore"]};
