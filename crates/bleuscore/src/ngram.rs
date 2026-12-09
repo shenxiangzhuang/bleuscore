@@ -2,7 +2,7 @@ use ahash::AHashMap;
 
 pub fn get_token_ngram_counter(tokens: &[String], max_order: usize) -> AHashMap<&[String], usize> {
     let mut count_map: AHashMap<&[String], usize> = AHashMap::new();
-    for order in 1..=max_order {
+    for order in 1..=max_order.min(tokens.len()) {
         for start_index in 0..tokens.len().saturating_sub(order - 1) {
             let ngram = &tokens[start_index..(start_index + order)];
             *count_map.entry(ngram).or_insert(0) += 1;
@@ -43,5 +43,16 @@ mod test {
         assert_eq!(counter[&tokens[1..=3]], 1);
         assert_eq!(counter[&tokens[0..=3]], 1);
         assert_eq!(counter.len(), 9);
+    }
+
+    #[test]
+    fn test_get_token_ngram_empty_and_large_max_order() {
+        let empty: Vec<String> = Vec::new();
+        assert!(get_token_ngram_counter(&empty, usize::MAX).is_empty());
+
+        let tokens = vec!["a".to_string()];
+        let counter = get_token_ngram_counter(&tokens, usize::MAX);
+        assert_eq!(counter.len(), 1);
+        assert_eq!(counter[&tokens[0..=0]], 1);
     }
 }

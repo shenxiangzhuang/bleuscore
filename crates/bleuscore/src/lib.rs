@@ -36,4 +36,4 @@ assert!((res.bleu - 0.668740304976422).abs() < 1e-10);
 pub mod bleu;
 pub mod ngram;
 pub mod tokenizer;
-pub use bleu::{compute_score, try_compute_score, BleuError, BleuScore, RefLenMethod};
+pub use bleu::{compute_score, try_compute_score, BleuError, BleuScore, RefLenMethod, MAX_ORDER};

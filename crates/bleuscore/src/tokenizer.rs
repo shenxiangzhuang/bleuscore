@@ -15,7 +15,7 @@ const fn build_char_class_table() -> [u8; 256] {
             CLS_NON_ASCII
         } else if b.is_ascii_digit() {
             CLS_DIGIT
-        } else if b == b' ' || (b >= 0x09 && b <= 0x0D) {
+        } else if matches!(b, b' ' | 0x09..=0x0D | 0x1C..=0x1F) {
             CLS_ASCII_WS
         } else if b == b'.' || b == b',' {
             CLS_DOT_COMMA
@@ -39,8 +39,16 @@ static CHAR_CLASS: [u8; 256] = build_char_class_table();
 #[inline]
 fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAIL: bool>(
     s: &'a str,
-    mut emit: impl FnMut(&'a str),
+    mut emit: impl FnMut(&'a str) -> bool,
 ) -> bool {
+    macro_rules! emit_or_stop {
+        ($tok:expr) => {
+            if !emit($tok) {
+                return false;
+            }
+        };
+    }
+
     let bytes = s.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
@@ -74,7 +82,7 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
                 i += 1;
             }
             if i < len && bytes[i] == b' ' {
-                emit(&s[tok_start..i]);
+                emit_or_stop!(&s[tok_start..i]);
                 tok_start = usize::MAX;
                 i += 1;
                 while i < len && bytes[i] == b' ' {
@@ -90,7 +98,7 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
                     return false;
                 }
                 if tok_start != usize::MAX {
-                    emit(&s[tok_start..i]);
+                    emit_or_stop!(&s[tok_start..i]);
                     tok_start = usize::MAX;
                 }
                 prev_consumed_by_r2 = false;
@@ -101,45 +109,45 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
                     return false;
                 }
                 if tok_start != usize::MAX {
-                    emit(&s[tok_start..i]);
+                    emit_or_stop!(&s[tok_start..i]);
                     tok_start = usize::MAX;
                 }
                 prev_consumed_by_r2 = false;
                 if DECODE_ENTITIES && b == b'&' {
                     let rem = &bytes[i..];
                     if rem.starts_with(b"&quot;") {
-                        emit("\"");
+                        emit_or_stop!("\"");
                         i += 6;
                         continue;
                     }
                     if rem.starts_with(b"&amp;") {
                         let after = &rem[5..];
                         if after.starts_with(b"lt;") {
-                            emit("<");
+                            emit_or_stop!("<");
                             i += 8;
                             continue;
                         }
                         if after.starts_with(b"gt;") {
-                            emit(">");
+                            emit_or_stop!(">");
                             i += 8;
                             continue;
                         }
-                        emit("&");
+                        emit_or_stop!("&");
                         i += 5;
                         continue;
                     }
                     if rem.starts_with(b"&lt;") {
-                        emit("<");
+                        emit_or_stop!("<");
                         i += 4;
                         continue;
                     }
                     if rem.starts_with(b"&gt;") {
-                        emit(">");
+                        emit_or_stop!(">");
                         i += 4;
                         continue;
                     }
                 }
-                emit(&s[i..i + 1]);
+                emit_or_stop!(&s[i..i + 1]);
                 i += 1;
             }
             CLS_DOT_COMMA => {
@@ -161,10 +169,10 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
                 };
                 if split {
                     if tok_start != usize::MAX {
-                        emit(&s[tok_start..i]);
+                        emit_or_stop!(&s[tok_start..i]);
                         tok_start = usize::MAX;
                     }
-                    emit(&s[i..i + 1]);
+                    emit_or_stop!(&s[i..i + 1]);
                 } else if tok_start == usize::MAX {
                     tok_start = i;
                 }
@@ -174,10 +182,10 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
                 prev_consumed_by_r2 = false;
                 if i > 0 && bytes[i - 1].is_ascii_digit() {
                     if tok_start != usize::MAX {
-                        emit(&s[tok_start..i]);
+                        emit_or_stop!(&s[tok_start..i]);
                         tok_start = usize::MAX;
                     }
-                    emit(&s[i..i + 1]);
+                    emit_or_stop!(&s[i..i + 1]);
                 } else if tok_start == usize::MAX {
                     tok_start = i;
                 }
@@ -189,7 +197,7 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
                 prev_consumed_by_r2 = false;
                 if ch.is_whitespace() {
                     if tok_start != usize::MAX {
-                        emit(&s[tok_start..i]);
+                        emit_or_stop!(&s[tok_start..i]);
                         tok_start = usize::MAX;
                     }
                 } else if tok_start == usize::MAX {
@@ -201,13 +209,24 @@ fn scan_tokens<'a, const PAD: bool, const DECODE_ENTITIES: bool, const CHECK_BAI
     }
 
     if tok_start != usize::MAX {
-        emit(&s[tok_start..len]);
+        emit_or_stop!(&s[tok_start..len]);
     }
     true
 }
 
 #[inline]
-pub(crate) fn try_for_each_token_13a<'a>(s: &'a str, emit: impl FnMut(&'a str)) -> bool {
+pub(crate) fn try_for_each_token_13a<'a>(s: &'a str, mut emit: impl FnMut(&'a str)) -> bool {
+    scan_tokens::<true, true, true>(s, |tok| {
+        emit(tok);
+        true
+    })
+}
+
+#[inline]
+pub(crate) fn try_for_each_token_13a_while<'a>(
+    s: &'a str,
+    emit: impl FnMut(&'a str) -> bool,
+) -> bool {
     scan_tokens::<true, true, true>(s, emit)
 }
 
@@ -221,8 +240,11 @@ pub(crate) fn normalize_13a_slow(line: &str, scratch: &mut String) {
 }
 
 #[inline]
-pub(crate) fn for_each_token_13a_normalized<'a>(s: &'a str, emit: impl FnMut(&'a str)) {
-    let _ = scan_tokens::<true, true, false>(s, emit);
+pub(crate) fn for_each_token_13a_normalized<'a>(s: &'a str, mut emit: impl FnMut(&'a str)) {
+    let _ = scan_tokens::<true, true, false>(s, |tok| {
+        emit(tok);
+        true
+    });
 }
 
 pub trait Tokenizer {
@@ -246,7 +268,10 @@ impl Tokenizer for TokenizerRegex {
 
     fn tokenize(&self, line: &str) -> Vec<String> {
         let mut tokens = Vec::with_capacity(line.len() / 5 + 1);
-        scan_tokens::<false, false, false>(line, |tok| tokens.push(tok.to_owned()));
+        scan_tokens::<false, false, false>(line, |tok| {
+            tokens.push(tok.to_owned());
+            true
+        });
         tokens
     }
 }
@@ -279,7 +304,7 @@ impl Tokenizer for Tokenizer13a {
 
 #[cfg(test)]
 mod test {
-    use crate::tokenizer::{Tokenizer, Tokenizer13a, TokenizerRegex};
+    use crate::tokenizer::{try_for_each_token_13a_while, Tokenizer, Tokenizer13a, TokenizerRegex};
     use regex::Regex;
     use std::sync::LazyLock;
 
@@ -295,12 +320,19 @@ mod test {
         ]
     });
 
+    fn is_python_whitespace(c: char) -> bool {
+        c.is_whitespace() || matches!(c, '\u{001C}'..='\u{001F}')
+    }
+
     fn ref_regex(line: &str) -> Vec<String> {
         let mut res = line.to_string();
         for &(ref re, rep) in REF_REGEX.iter() {
             res = re.replace_all(&res, rep).into_owned();
         }
-        res.split_whitespace().map(str::to_string).collect()
+        res.split(is_python_whitespace)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
     }
 
     fn ref_13a(line: &str) -> Vec<String> {
@@ -403,6 +435,8 @@ mod test {
             "a\u{00A0}b\u{3000}c",
             "1.\u{00A0}2",
             "a\x0bb\x0cc\rd\te",
+            "a\u{001C}b\u{001D}c\u{001E}d\u{001F}e",
+            "1.\u{001C}2,\u{001D}3-\u{001E}4\u{001F}",
         ];
 
         for case in edge_cases {
@@ -495,5 +529,33 @@ mod test {
                 "Tokenizer13a fuzz mismatch on {buf:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_python_whitespace_control_separators() {
+        let re_tok = TokenizerRegex::new();
+        let t13a = Tokenizer13a::new();
+        for sep in ['\u{001C}', '\u{001D}', '\u{001E}', '\u{001F}'] {
+            let input = format!("a{sep}b");
+            assert_eq!(re_tok.tokenize(&input), vec!["a", "b"]);
+            assert_eq!(t13a.tokenize(&input), vec!["a", "b"]);
+            assert_eq!(t13a.tokenize(&sep.to_string()), Vec::<String>::new());
+        }
+        assert_eq!(
+            t13a.tokenize("a\u{001C}b\u{001D}c\u{001E}d\u{001F}e"),
+            vec!["a", "b", "c", "d", "e"]
+        );
+    }
+
+    #[test]
+    fn test_try_for_each_token_13a_while_short_circuits() {
+        let input = (0..100).map(|_| "tok").collect::<Vec<_>>().join(" ");
+        let mut seen = 0usize;
+        let completed = try_for_each_token_13a_while(&input, |_| {
+            seen += 1;
+            seen < 3
+        });
+        assert!(!completed);
+        assert_eq!(seen, 3);
     }
 }
